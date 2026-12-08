@@ -8,6 +8,7 @@
 #include <vector>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <algorithm>
 
 namespace litd {
