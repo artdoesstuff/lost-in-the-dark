@@ -15,9 +15,9 @@ namespace litd {
 struct CaveVertex {
     float px, py, pz;          // world position
     float nx, ny, nz;          // world normal
-    float b0, b1, b2, b3;      // smooth biome weights: Limestone, Mine, Geode, Flooded
-    float b4;                  // Geothermal weight
-    float matType;             // 0=cave rock, 1=timber beam, 2=crystal, 3=door, 4=cracked secret, 5=exit lift, 6=chalk
+    float b0, b1, b2, b3;      // Limestone, MineShaft, Geode, Flooded
+    float b4, b5, b6, b7;      // Geothermal, FungalGrotto, IceCavern, AbyssalChasm
+    float matType;             // 0=rock, 1=timber, 2=crystal, 3=door, 4=cracked, 5=exit, 6=chalk, 7=mushroom, 8=ice spire
 };
 
 struct SpriteVertex {
@@ -30,14 +30,12 @@ public:
     bool init(const GL& gl, const ProceduralAssets& assets) {
         gl_ = &gl;
 
-        // 1. Sculpted cave world shader (per-pixel normal perturbation, smooth 5-biome blending,
-        //    flashlight spotlight + specular, up to 8 dynamic point lights, exponential fog)
         const char* caveVS = R"GLSL(
             #version 330 core
             layout(location=0) in vec3 aPos;
             layout(location=1) in vec3 aNormal;
             layout(location=2) in vec4 aBiomeA;
-            layout(location=3) in float aBiomeB;
+            layout(location=3) in vec4 aBiomeB;
             layout(location=4) in float aMatType;
 
             uniform mat4 uViewProj;
@@ -45,7 +43,7 @@ public:
             out vec3  vWorldPos;
             out vec3  vNormal;
             out vec4  vBiomeA;
-            out float vBiomeB;
+            out vec4  vBiomeB;
             out float vMatType;
 
             void main() {
@@ -63,7 +61,7 @@ public:
             in vec3  vWorldPos;
             in vec3  vNormal;
             in vec4  vBiomeA;   // x:Limestone, y:Mine, z:Geode, w:Flooded
-            in float vBiomeB;   // Geothermal
+            in vec4  vBiomeB;   // x:Geothermal, y:FungalGrotto, z:IceCavern, w:AbyssalChasm
             in float vMatType;
 
             uniform float uTime;
@@ -77,7 +75,6 @@ public:
 
             out vec4 FragColor;
 
-            // Fast 3D procedural value noise for crisp per-pixel rock/crystal/wood detail
             float hash3(vec3 p) {
                 p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
                 p *= 17.0;
@@ -103,79 +100,97 @@ public:
                 vec3 N = normalize(vNormal);
                 vec3 p = vWorldPos;
 
-                // Procedural micro-bump perturbation for craggy rock feel
                 float n0 = fbm3(p * 3.1);
                 float nx = fbm3((p + vec3(0.06, 0.0, 0.0)) * 3.1) - n0;
                 float ny = fbm3((p + vec3(0.0, 0.06, 0.0)) * 3.1) - n0;
                 float nz = fbm3((p + vec3(0.0, 0.0, 0.06)) * 3.1) - n0;
                 vec3 bumpN = normalize(N - vec3(nx, ny, nz) * 1.65);
 
-                // Smooth 5-biome albedo & material properties
-                float strata = sin(p.y * 5.5 + n0 * 4.5) * 0.14;
+                float strata = sin(p.y * 5.2 + n0 * 4.5) * 0.14;
                 vec3 cLimestone = vec3(0.32, 0.33, 0.36) * (0.68 + n0 * 0.58 + strata);
                 vec3 cMine      = vec3(0.34, 0.28, 0.23) * (0.65 + n0 * 0.55);
 
-                // Shimmering crystalline geode veins
                 float facet = abs(sin(p.x * 5.2 + p.y * 3.7 + n0 * 3.0))
                             * abs(cos(p.z * 5.1 - p.y * 4.3));
                 vec3 cGeode = mix(vec3(0.18, 0.14, 0.28),
                                   vec3(0.62, 0.30, 0.88),
                                   smoothstep(0.38, 0.72, facet)) * (0.75 + n0 * 0.45);
 
-                // Damp mossy flooded cavern stone (darker near/below waterline)
-                float wet = smoothstep(-0.25, -0.75, p.y);
+                float wet = smoothstep(-0.40, -1.05, p.y);
                 float moss = smoothstep(0.52, 0.75, n0) * (1.0 - wet * 0.5);
                 vec3 cFlooded = mix(vec3(0.19, 0.29, 0.34), vec3(0.14, 0.34, 0.22), moss)
                               * (0.62 + n0 * 0.50) * (1.0 - wet * 0.35);
 
-                // Volcanic basalt + glowing orange hydrothermal fissures
                 float crack = abs(n0 - 0.50);
                 float lavaGlow = smoothstep(0.055, 0.0, crack) * (0.75 + 0.25 * sin(uTime * 2.6 + p.x + p.z));
                 vec3 cGeo = vec3(0.18, 0.14, 0.14) * (0.65 + n0 * 0.50);
+
+                // Fungal Grotto: dark slate + bioluminescent cyan-teal mycelium veins
+                float sporeVein = smoothstep(0.62, 0.78, n0);
+                vec3 cFungal = mix(vec3(0.14, 0.18, 0.19), vec3(0.12, 0.56, 0.48), sporeVein) * (0.70 + n0 * 0.45);
+
+                // Ice Cavern: high-elevation glacial blue-white frost & specular ice
+                vec3 cIce = mix(vec3(0.45, 0.68, 0.88), vec3(0.82, 0.92, 0.99), smoothstep(0.35, 0.75, n0));
+
+                // Abyssal Chasm: deep obsidian-slate void rock
+                vec3 cAbyss = vec3(0.11, 0.10, 0.14) * (0.55 + n0 * 0.55 + strata * 0.5);
 
                 vec3 albedo = cLimestone * vBiomeA.x
                             + cMine      * vBiomeA.y
                             + cGeode     * vBiomeA.z
                             + cFlooded   * vBiomeA.w
-                            + cGeo       * vBiomeB;
-                vec3 emissive = vec3(1.15, 0.34, 0.06) * lavaGlow * vBiomeB
-                              + vec3(0.28, 0.12, 0.48) * smoothstep(0.55, 0.82, facet) * vBiomeA.z * 0.45;
-                float specStrength = 0.12 + vBiomeA.z * 0.65 + vBiomeA.w * 0.55 * (0.4 + 0.6 * wet);
+                            + cGeo       * vBiomeB.x
+                            + cFungal    * vBiomeB.y
+                            + cIce       * vBiomeB.z
+                            + cAbyss     * vBiomeB.w;
 
-                // Special material overrides (timber beams, crystal spikes, doors, cracked walls, exit, chalk)
+                vec3 emissive = vec3(1.15, 0.34, 0.06) * lavaGlow * vBiomeB.x
+                              + vec3(0.28, 0.12, 0.48) * smoothstep(0.55, 0.82, facet) * vBiomeA.z * 0.45
+                              + vec3(0.06, 0.38, 0.32) * sporeVein * vBiomeB.y * (0.7 + 0.3 * sin(uTime * 1.8 + p.x));
+
+                float specStrength = 0.12
+                                   + vBiomeA.z * 0.65
+                                   + vBiomeA.w * 0.55 * (0.4 + 0.6 * wet)
+                                   + vBiomeB.z * 0.88;
+
                 int mt = int(vMatType + 0.5);
-                if (mt == 1) { // Mine timber post/beam
+                if (mt == 1) { // Timber
                     float grain = fbm3(vec3(p.x * 2.5, p.y * 9.0, p.z * 2.5));
                     albedo = vec3(0.36, 0.23, 0.14) * (0.62 + grain * 0.55);
                     emissive = vec3(0.0);
                     specStrength = 0.08;
-                } else if (mt == 2) { // 3D Geode crystal cluster
+                } else if (mt == 2) { // Geode crystal
                     albedo = vec3(0.65, 0.36, 0.95) * (0.75 + 0.25 * n0);
                     emissive = vec3(0.32, 0.14, 0.55) * (0.7 + 0.3 * sin(uTime * 2.2 + p.x * 2.0));
                     specStrength = 0.9;
-                } else if (mt == 3) { // Rusted mine door
+                } else if (mt == 3) { // Mine door
                     float plank = sin(p.x * 18.0 + p.z * 18.0) * 0.08;
                     albedo = vec3(0.38, 0.22, 0.14) * (0.7 + n0 * 0.4 + plank);
                     emissive = vec3(0.04, 0.02, 0.01);
-                } else if (mt == 4) { // Cracked secret wall (subtle dark fracture)
+                } else if (mt == 4) { // Cracked secret wall
                     float fracLine = smoothstep(0.09, 0.0, abs(sin(p.y * 3.0 + p.x * 2.0 + p.z * 2.0)));
                     albedo *= (1.0 - fracLine * 0.72);
                     emissive += vec3(0.04, 0.05, 0.07) * (1.0 - fracLine);
-                } else if (mt == 5) { // Exit Lift shaft
+                } else if (mt == 5) { // Exit Lift
                     float rung = smoothstep(0.85, 0.95, abs(sin(p.y * 8.0)));
                     albedo = mix(vec3(0.14, 0.17, 0.20), vec3(0.55, 0.60, 0.64), rung);
                     emissive = vec3(0.12, 0.58, 0.34) * (0.75 + 0.25 * sin(uTime * 3.5));
-                } else if (mt == 6) { // Player chalk X
+                } else if (mt == 6) { // Chalk mark
                     albedo = vec3(0.92, 0.94, 0.88);
                     emissive = vec3(0.12, 0.13, 0.11);
+                } else if (mt == 7) { // Bioluminescent mushroom cap
+                    albedo = vec3(0.16, 0.88, 0.72);
+                    emissive = vec3(0.10, 0.62, 0.52) * (0.75 + 0.25 * sin(uTime * 2.4 + p.x + p.z));
+                } else if (mt == 8) { // Glacial ice spire
+                    albedo = vec3(0.66, 0.88, 1.00);
+                    emissive = vec3(0.08, 0.18, 0.28);
+                    specStrength = 0.95;
                 }
 
-                // Lighting accumulation
                 vec3 viewDir = normalize(uCamPos - p);
                 float distToCam = length(uCamPos - p);
-                vec3 lit = albedo * vec3(0.055, 0.060, 0.072); // dim cave ambient
+                vec3 lit = albedo * vec3(0.055, 0.060, 0.072);
 
-                // Directional Flashlight spotlight (attached to camera)
                 if (uFlashPower > 0.01) {
                     vec3 toFrag = normalize(p - uCamPos);
                     float spotCos = dot(toFrag, normalize(uCamDir));
@@ -189,7 +204,6 @@ public:
                     lit += (albedo * ndl + vec3(spec)) * beamCol * 1.85;
                 }
 
-                // Dynamic point lights (flares, geothermal vents, geode clusters)
                 for (int i = 0; i < uNumLights; ++i) {
                     vec3 L = uLightPos[i] - p;
                     float ld = length(L);
@@ -204,14 +218,12 @@ public:
 
                 lit += emissive;
 
-                // Smooth exponential distance fog
-                float fogFactor = 1.0 - exp(-0.0115 * distToCam * distToCam);
+                float fogFactor = 1.0 - exp(-0.0110 * distToCam * distToCam);
                 vec3 finalCol = mix(lit, uFogColor, clamp(fogFactor, 0.0, 1.0));
                 FragColor = vec4(finalCol, 1.0);
             }
         )GLSL";
 
-        // 2. Translucent animated water plane shader for sunken lower-Y flooded tunnels
         const char* waterVS = R"GLSL(
             #version 330 core
             layout(location=0) in vec3 aPos;
@@ -266,7 +278,6 @@ public:
             }
         )GLSL";
 
-        // 3. Depth-tested 3D billboard shader for entities, items, and lit flares
         const char* spriteVS = R"GLSL(
             #version 330 core
             layout(location=0) in vec3 aPos;
@@ -304,7 +315,7 @@ public:
                 float light = max(0.14, uSelfLit * 0.95 + uFlashPower * spot * atten * 1.65);
 
                 vec3 col = tex.rgb * light;
-                float fog = 1.0 - exp(-0.0115 * dist * dist);
+                float fog = 1.0 - exp(-0.0110 * dist * dist);
                 col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
                 FragColor = vec4(col, tex.a);
             }
@@ -315,10 +326,8 @@ public:
         spriteProg_ = gl.compileProgram(spriteVS, spriteFS, "SpriteShader");
         if (!caveProg_ || !waterProg_ || !spriteProg_) return false;
 
-        // Allocate VAOs / VBOs
         gl.GenVertexArrays(1, &caveVAO_);
         gl.GenBuffers(1, &caveVBO_);
-
         gl.GenVertexArrays(1, &waterVAO_);
         gl.GenBuffers(1, &waterVBO_);
 
@@ -332,7 +341,6 @@ public:
         gl.EnableVertexAttribArray(1);
         gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(SpriteVertex), reinterpret_cast<void*>(3 * sizeof(float)));
 
-        // Upload entity, item, and flare sprite textures to OpenGL
         for (int i = 0; i < 7; ++i) entityGLTex_[i] = uploadTexture(assets.entityTex[i]);
         for (int i = 0; i < 5; ++i) itemGLTex_[i]   = uploadTexture(assets.itemTex[i]);
         flareGLTex_ = uploadTexture(assets.flareLitTex);
@@ -340,12 +348,11 @@ public:
         return true;
     }
 
-    // Rebuilds the sculpted organic cave mesh + sunken water plane whenever map changes
     void buildMesh(const WorldMap& map) {
         std::vector<CaveVertex> verts;
-        verts.reserve(360000);
+        verts.reserve(650000);
         std::vector<float> waterPos;
-        waterPos.reserve(12000);
+        waterPos.reserve(32000);
 
         auto pushTri = [&](const CaveVertex& a, const CaveVertex& b, const CaveVertex& c) {
             Vec3 p0{a.px, a.py, a.pz}, p1{b.px, b.py, b.pz}, p2{c.px, c.py, c.pz};
@@ -361,10 +368,12 @@ public:
 
         auto makeVert = [&](float x, float y, float z, float matType) -> CaveVertex {
             BiomeWeights bw = map.sampleBiomeWeights(x, z);
-            return {x, y, z, 0, 1, 0, bw.w[0], bw.w[1], bw.w[2], bw.w[3], bw.w[4], matType};
+            return {x, y, z, 0, 1, 0,
+                    bw.w[0], bw.w[1], bw.w[2], bw.w[3],
+                    bw.w[4], bw.w[5], bw.w[6], bw.w[7],
+                    matType};
         };
 
-        // Continuous organic rock displacement so subdivided wall quads stitch seamlessly
         auto rockOffset = [&](float x, float y, float z, float organicAmt) -> Vec3 {
             if (organicAmt <= 0.01f) return {0, 0, 0};
             float ox = (std::sin(y * 2.1f + z * 1.9f) * 0.14f + std::cos(y * 4.3f - z * 3.1f) * 0.06f) * organicAmt;
@@ -373,7 +382,6 @@ public:
             return {ox, oy, oz};
         };
 
-        // Helper to add a 3D box (for mine timber beams, posts, and stalactite bases)
         auto addBox = [&](float x0, float y0, float z0, float x1, float y1, float z1, float matType) {
             CaveVertex v000 = makeVert(x0, y0, z0, matType);
             CaveVertex v100 = makeVert(x1, y0, z0, matType);
@@ -383,7 +391,6 @@ public:
             CaveVertex v101 = makeVert(x1, y0, z1, matType);
             CaveVertex v111 = makeVert(x1, y1, z1, matType);
             CaveVertex v011 = makeVert(x0, y1, z1, matType);
-            // Front/back/left/right/top/bottom
             pushTri(v001, v101, v111); pushTri(v001, v111, v011);
             pushTri(v100, v000, v010); pushTri(v100, v010, v110);
             pushTri(v000, v001, v011); pushTri(v000, v011, v010);
@@ -392,7 +399,6 @@ public:
             pushTri(v000, v100, v101); pushTri(v000, v101, v001);
         };
 
-        // Helper to add a 3D hanging stalactite or jutting crystal pyramid
         auto addSpire = [&](float cx, float baseY, float cz, float radius, float tipY, float matType) {
             CaveVertex tip = makeVert(cx, tipY, cz, matType);
             constexpr int SIDES = 5;
@@ -409,12 +415,10 @@ public:
             }
         };
 
-        // Build geometry for every walkable tile and its adjacent solid walls
         for (int z = 1; z < WorldMap::H - 1; ++z) {
             for (int x = 1; x < WorldMap::W - 1; ++x) {
                 if (isSolidTile(map.tileAt(x, z))) continue;
 
-                // 1. Subdivided sloped floor (2x2 per tile) following smooth Y elevation
                 constexpr int FSUB = 2;
                 for (int sz = 0; sz < FSUB; ++sz) {
                     for (int sx = 0; sx < FSUB; ++sx) {
@@ -430,7 +434,6 @@ public:
                         pushTri(a, d, c);
                         pushTri(a, c, b);
 
-                        // Arched ceiling (slightly vaulted in center of passages)
                         auto ceilAt = [&](float px, float pz) {
                             float cy = map.sampleCeilY(px, pz);
                             BiomeWeights bw = map.sampleBiomeWeights(px, pz);
@@ -447,9 +450,10 @@ public:
                     }
                 }
 
-                // 2. Water plane over any tile whose floor sinks below WATER_LEVEL
+                // Water plane in sunken Flooded tiles (and not AbyssalChasm dry sinkhole)
                 float fCenter = map.sampleFloorY(x + 0.5f, z + 0.5f);
-                if (fCenter < WorldMap::WATER_LEVEL + 0.12f) {
+                BiomeWeights bw = map.sampleBiomeWeights(x + 0.5f, z + 0.5f);
+                if (bw.w[static_cast<int>(Biome::Flooded)] > 0.35f && fCenter < WorldMap::WATER_LEVEL + 0.15f) {
                     float wy = WorldMap::WATER_LEVEL;
                     float x0 = static_cast<float>(x), x1 = x + 1.0f;
                     float z0 = static_cast<float>(z), z1 = z + 1.0f;
@@ -460,38 +464,41 @@ public:
                     pushW(x0, wy, z0); pushW(x1, wy, z1); pushW(x1, wy, z0);
                 }
 
-                // 3. Procedural 3D environmental props (stalactites, geode crystals, mine arches)
-                BiomeWeights bw = map.sampleBiomeWeights(x + 0.5f, z + 0.5f);
                 uint32_t h = static_cast<uint32_t>(x * 73856093u ^ z * 19349663u);
                 float cy = map.sampleCeilY(x + 0.5f, z + 0.5f);
 
-                // Hanging stalactites in limestone / flooded / geothermal caves
                 if ((h % 5 == 0) && bw.w[static_cast<int>(Biome::MineShaft)] < 0.45f) {
                     float len = 0.35f + static_cast<float>((h >> 4) % 10) * 0.055f;
                     float ox = ((h >> 8) % 5 - 2) * 0.14f;
                     float oz = ((h >> 12) % 5 - 2) * 0.14f;
-                    addSpire(x + 0.5f + ox, cy + 0.05f, z + 0.5f + oz, 0.14f, cy - len, 0.0f);
+                    float mat = (bw.w[static_cast<int>(Biome::IceCavern)] > 0.45f) ? 8.0f : 0.0f;
+                    addSpire(x + 0.5f + ox, cy + 0.05f, z + 0.5f + oz, 0.14f, cy - len, mat);
                 }
-                // 3D Geode crystal clusters sprouting from ceiling/edges in Geode biome
                 if (bw.w[static_cast<int>(Biome::Geode)] > 0.42f && (h % 3 == 0)) {
                     float ox = ((h >> 6) % 5 - 2) * 0.15f;
                     float oz = ((h >> 10) % 5 - 2) * 0.15f;
                     addSpire(x + 0.5f + ox, cy + 0.05f, z + 0.5f + oz, 0.13f, cy - 0.65f, 2.0f);
                 }
-                // Mine shaft wooden crossbeam arches along corridors
+                // Bioluminescent mushroom clusters in FungalGrotto
+                if (bw.w[static_cast<int>(Biome::FungalGrotto)] > 0.45f && (h % 4 == 0)) {
+                    float ox = ((h >> 7) % 5 - 2) * 0.14f;
+                    float oz = ((h >> 11) % 5 - 2) * 0.14f;
+                    float mx = x + 0.5f + ox, mz = z + 0.5f + oz;
+                    float mf = map.sampleFloorY(mx, mz);
+                    addBox(mx - 0.04f, mf, mz - 0.04f, mx + 0.04f, mf + 0.28f, mz + 0.04f, 1.0f);
+                    addSpire(mx, mf + 0.26f, mz, 0.18f, mf + 0.42f, 7.0f);
+                }
                 if (bw.w[static_cast<int>(Biome::MineShaft)] > 0.55f && ((x + z) % 3 == 0)) {
                     bool wallN = isSolidTile(map.tileAt(x, z - 1));
                     bool wallS = isSolidTile(map.tileAt(x, z + 1));
                     bool wallW = isSolidTile(map.tileAt(x - 1, z));
                     bool wallE = isSolidTile(map.tileAt(x + 1, z));
-                    if (wallN || wallS) {
+                    if (wallN || wallS)
                         addBox(x + 0.42f, cy - 0.22f, static_cast<float>(z), x + 0.58f, cy + 0.02f, z + 1.0f, 1.0f);
-                    } else if (wallW || wallE) {
+                    else if (wallW || wallE)
                         addBox(static_cast<float>(x), cy - 0.22f, z + 0.42f, x + 1.0f, cy + 0.02f, z + 0.58f, 1.0f);
-                    }
                 }
 
-                // 4. Sculpted organic cave walls (3x3 subdivided quads with 3D rock displacement)
                 const int dirs[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
                 for (int d = 0; d < 4; ++d) {
                     int nx = x + dirs[d][0];
@@ -506,12 +513,11 @@ public:
                     else if (wt == TileType::ExitLadder) { matType = 5.0f; organicAmt = 0.0f; }
                     else if (wt == TileType::MineTimber) { organicAmt = 0.28f; }
 
-                    // Wall endpoints in world XZ facing inward toward (x, z)
                     float ax, az, bx, bz;
-                    if (d == 0)      { ax = x;     az = z;     bx = x + 1; bz = z;     } // North wall
-                    else if (d == 1) { ax = x + 1; az = z + 1; bx = x;     bz = z + 1; } // South wall
-                    else if (d == 2) { ax = x;     az = z + 1; bx = x;     bz = z;     } // West wall
-                    else             { ax = x + 1; az = z;     bx = x + 1; bz = z + 1; } // East wall
+                    if (d == 0)      { ax = x;     az = z;     bx = x + 1; bz = z;     }
+                    else if (d == 1) { ax = x + 1; az = z + 1; bx = x;     bz = z + 1; }
+                    else if (d == 2) { ax = x;     az = z + 1; bx = x;     bz = z;     }
+                    else             { ax = x + 1; az = z;     bx = x + 1; bz = z + 1; }
 
                     constexpr int SUBU = 3;
                     constexpr int SUBV = 3;
@@ -525,8 +531,6 @@ public:
                                 float yBot = map.sampleFloorY(px, pz) - 0.15f;
                                 float yTop = map.sampleCeilY(px, pz)  + 0.15f;
                                 float py = yBot + (yTop - yBot) * v;
-
-                                // Inward cave-arch curvature near top + organic rock crags
                                 float arch = std::sin(v * 3.14159265f);
                                 Vec3 disp = rockOffset(px, py, pz, organicAmt * (0.35f + 0.65f * arch));
                                 return makeVert(px + disp.x, py + disp.y, pz + disp.z, matType);
@@ -540,7 +544,6 @@ public:
                         }
                     }
 
-                    // Timber support posts on mine shaft walls
                     if (wt == TileType::MineTimber) {
                         float yBot = map.sampleFloorY(ax, az);
                         float yTop = map.sampleCeilY(ax, az);
@@ -550,7 +553,6 @@ public:
             }
         }
 
-        // 5. Add player chalk marks as bright 3D wall markers
         for (const auto& cm : map.chalkMarks) {
             addBox(cm.worldX - 0.12f, cm.worldY - 0.12f, cm.worldZ - 0.12f,
                    cm.worldX + 0.12f, cm.worldY + 0.12f, cm.worldZ + 0.12f, 6.0f);
@@ -570,7 +572,7 @@ public:
         gl_->EnableVertexAttribArray(2);
         gl_->VertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(CaveVertex), reinterpret_cast<void*>(offsetof(CaveVertex, b0)));
         gl_->EnableVertexAttribArray(3);
-        gl_->VertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(CaveVertex), reinterpret_cast<void*>(offsetof(CaveVertex, b4)));
+        gl_->VertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(CaveVertex), reinterpret_cast<void*>(offsetof(CaveVertex, b4)));
         gl_->EnableVertexAttribArray(4);
         gl_->VertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(CaveVertex), reinterpret_cast<void*>(offsetof(CaveVertex, matType)));
 
@@ -594,16 +596,18 @@ public:
             map.meshDirty = false;
         }
 
-        // Smoothly blended biome fog color
-        static constexpr Vec3 fogTable[5] = {
+        static constexpr Vec3 fogTable[BIOME_COUNT] = {
             {0.025f, 0.028f, 0.036f}, // Limestone
             {0.032f, 0.024f, 0.018f}, // MineShaft
             {0.042f, 0.020f, 0.068f}, // Geode
             {0.016f, 0.048f, 0.068f}, // Flooded
             {0.062f, 0.024f, 0.012f}, // Geothermal
+            {0.014f, 0.052f, 0.046f}, // FungalGrotto
+            {0.045f, 0.068f, 0.095f}, // IceCavern
+            {0.012f, 0.010f, 0.018f}, // AbyssalChasm
         };
         Vec3 fogCol{0, 0, 0};
-        for (int i = 0; i < 5; ++i) fogCol = fogCol + fogTable[i] * p.biomeBlend.w[i];
+        for (int i = 0; i < BIOME_COUNT; ++i) fogCol = fogCol + fogTable[i] * p.biomeBlend.w[i];
 
         glViewport(0, 0, width, height);
         glEnable(GL_DEPTH_TEST);
@@ -618,7 +622,7 @@ public:
             std::sin(p.pitch),
             std::sin(p.angle) * std::cos(p.pitch)
         };
-        Mat4 proj = Mat4::perspective(cfg::FOV, aspect, 0.08f, 40.0f);
+        Mat4 proj = Mat4::perspective(cfg::FOV, aspect, 0.08f, 44.0f);
         Mat4 view = Mat4::lookAt(camPos, camPos + camDir, {0.0f, 1.0f, 0.0f});
         Mat4 vp   = proj * view;
 
@@ -626,7 +630,6 @@ public:
                          ? (p.flashlightFlicker * (0.45f + 0.55f * (p.battery / 100.0f)))
                          : 0.0f;
 
-        // Gather up to 8 closest dynamic point lights (flares, geothermal vents, geode clusters)
         struct PtLight { Vec3 pos; Vec3 col; float distSq; };
         std::vector<PtLight> lights;
         for (const auto& f : map.flares) {
@@ -649,6 +652,13 @@ public:
                 lights.push_back({{glp.x, vy, glp.y}, {0.55f, 0.22f, 0.95f}, d});
             }
         }
+        for (const auto& flp : map.fungalLights) {
+            float d = (flp - p.pos).length();
+            if (d < 12.0f) {
+                float vy = map.sampleFloorY(flp.x, flp.y) + 0.45f;
+                lights.push_back({{flp.x, vy, flp.y}, {0.16f, 0.82f, 0.68f}, d});
+            }
+        }
         std::sort(lights.begin(), lights.end(), [](const PtLight& a, const PtLight& b) { return a.distSq < b.distSq; });
         int numLights = std::min<int>(8, static_cast<int>(lights.size()));
         float lightPosArr[24]{};
@@ -662,7 +672,6 @@ public:
             lightColArr[i * 3 + 2] = lights[i].col.z;
         }
 
-        // 1. Draw sculpted cave mesh
         gl_->UseProgram(caveProg_);
         gl_->UniformMatrix4fv(gl_->GetUniformLocation(caveProg_, "uViewProj"), 1, GL_FALSE, vp.m.data());
         gl_->Uniform1f(gl_->GetUniformLocation(caveProg_, "uTime"), elapsed);
@@ -678,7 +687,6 @@ public:
         gl_->BindVertexArray(caveVAO_);
         glDrawArrays(GL_TRIANGLES, 0, caveVertCount_);
 
-        // 2. Draw depth-tested 3D billboards (entities, items, lit flares)
         gl_->UseProgram(spriteProg_);
         gl_->UniformMatrix4fv(gl_->GetUniformLocation(spriteProg_, "uViewProj"), 1, GL_FALSE, vp.m.data());
         gl_->Uniform3f(gl_->GetUniformLocation(spriteProg_, "uCamPos"), camPos.x, camPos.y, camPos.z);
@@ -730,7 +738,6 @@ public:
             drawBillboard({fl.pos.x, fl.y, fl.pos.y}, 0.52f, 0.52f, flareGLTex_, 1.25f);
         }
 
-        // 3. Draw translucent animated water surface in sunken flooded caves
         if (waterVertCount_ > 0) {
             glDepthMask(GL_FALSE);
             gl_->UseProgram(waterProg_);

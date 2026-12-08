@@ -23,6 +23,9 @@ enum class SfxId : int {
     AmbGeode,
     AmbFlooded,
     AmbGeothermal,
+    AmbFungal,
+    AmbIce,
+    AmbAbyss,
     DroneTension,
     Heartbeat,
 
@@ -119,10 +122,10 @@ public:
         playOneShot(id, baseGain * atten, std::clamp(pan, -0.95f, 0.95f));
     }
 
-    // Update continuous biome crossfades smoothly using BiomeWeights
+    // Update continuous biome crossfades smoothly across all 8 biomes
     void updateContinuous(const BiomeWeights& blend, float sanity, float bodyTemp, float nearestThreatDist) {
         std::lock_guard<std::mutex> lock(mtx_);
-        for (int i = 0; i < 5; ++i)
+        for (int i = 0; i < BIOME_COUNT; ++i)
             targetBiomeGain_[i] = 0.34f * blend.w[i];
 
         float sanityFactor = 1.0f - std::clamp(sanity / 100.0f, 0.0f, 1.0f);
@@ -154,9 +157,9 @@ private:
     std::vector<Voice> voices_;
 
     // Looping bed playback state
-    std::array<size_t, 5> biomePos_{};
-    std::array<float,  5> biomeGain_{0.3f, 0.0f, 0.0f, 0.0f, 0.0f};
-    std::array<float,  5> targetBiomeGain_{0.3f, 0.0f, 0.0f, 0.0f, 0.0f};
+    std::array<size_t, BIOME_COUNT> biomePos_{};
+    std::array<float,  BIOME_COUNT> biomeGain_{0.3f, 0, 0, 0, 0, 0, 0, 0};
+    std::array<float,  BIOME_COUNT> targetBiomeGain_{0.3f, 0, 0, 0, 0, 0, 0, 0};
     size_t dronePos_ = 0;
     float  droneGain_ = 0.1f, targetDroneGain_ = 0.1f;
     size_t heartPos_ = 0;
@@ -224,6 +227,9 @@ private:
         set(SfxId::AmbGeode,      renderPreset("room_tone",     5.0, 103, true,  {{"brightness", 0.75}}));
         set(SfxId::AmbFlooded,    renderPreset("underwater",    5.5, 104, false));
         set(SfxId::AmbGeothermal, renderPreset("fire_crackle",  5.0, 105, true));
+        set(SfxId::AmbFungal,     renderPreset("night_forest",  5.5, 111, true));
+        set(SfxId::AmbIce,        renderPreset("howling_wind",  5.5, 112, true));
+        set(SfxId::AmbAbyss,      renderPreset("deep_rumble",   5.5, 113, true));
         set(SfxId::DroneTension,  renderPreset("dark_drone",    6.0, 106, false, {{"pitch", 30.0}}));
         set(SfxId::Heartbeat,     renderPreset("heartbeat",     3.2, 107, false));
 
@@ -272,7 +278,7 @@ private:
             float r = 0.0f;
 
             // 1. Biome ambience loops
-            for (int b = 0; b < 5; ++b) {
+            for (int b = 0; b < BIOME_COUNT; ++b) {
                 biomeGain_[b] += (targetBiomeGain_[b] - biomeGain_[b]) * smooth;
                 if (biomeGain_[b] > 0.001f) {
                     const auto& c = clips_[b];

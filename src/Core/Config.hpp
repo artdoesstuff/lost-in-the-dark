@@ -8,16 +8,16 @@ constexpr int   RENDER_H   = 360;
 constexpr int   WINDOW_W   = 1280;
 constexpr int   WINDOW_H   = 720;
 
-// Bigger 84x84 procedural map
-constexpr int   MAP_W      = 84;
-constexpr int   MAP_H      = 84;
+// Massive 112x112 procedural map
+constexpr int   MAP_W      = 112;
+constexpr int   MAP_H      = 112;
 constexpr int   TEX_SIZE   = 64;
 
 // Camera / movement
 constexpr float FOV           = 1.15f;     // ~66 degrees
-constexpr float WALK_SPEED    = 2.75f;
-constexpr float SPRINT_SPEED  = 4.25f;
-constexpr float CROUCH_SPEED  = 1.50f;
+constexpr float WALK_SPEED    = 2.85f;
+constexpr float SPRINT_SPEED  = 4.40f;
+constexpr float CROUCH_SPEED  = 1.55f;
 constexpr float WATER_MULT    = 0.64f;
 constexpr float PLAYER_RADIUS = 0.24f;
 constexpr float MOUSE_SENS    = 0.0024f;

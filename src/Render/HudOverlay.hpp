@@ -101,7 +101,7 @@ public:
 
         // Toggleable Explored Map ([TAB])
         if (showMap) {
-            const int cell = 2;
+            const int cell = 1;
             const int ox = W - WorldMap::W * cell - 10;
             const int oy = 10;
             fillRect(ox - 3, oy - 3, WorldMap::W * cell + 6, WorldMap::H * cell + 6, 5, 6, 10, 215);
@@ -110,11 +110,14 @@ public:
                     if (!map.visited[y * WorldMap::W + x]) continue;
                     uint8_t r = 95, g = 95, b = 105;
                     switch (map.biomeAt(x, y)) {
-                        case Biome::Limestone:  r = 100; g = 102; b = 112; break;
-                        case Biome::MineShaft:  r = 145; g = 106; b = 72;  break;
-                        case Biome::Geode:      r = 158; g = 92;  b = 205; break;
-                        case Biome::Flooded:    r = 62;  g = 140; b = 198; break;
-                        case Biome::Geothermal: r = 215; g = 98;  b = 46;  break;
+                        case Biome::Limestone:    r = 100; g = 102; b = 112; break;
+                        case Biome::MineShaft:    r = 145; g = 106; b = 72;  break;
+                        case Biome::Geode:        r = 158; g = 92;  b = 205; break;
+                        case Biome::Flooded:      r = 62;  g = 140; b = 198; break;
+                        case Biome::Geothermal:   r = 215; g = 98;  b = 46;  break;
+                        case Biome::FungalGrotto: r = 45;  g = 195; b = 165; break;
+                        case Biome::IceCavern:    r = 165; g = 220; b = 250; break;
+                        case Biome::AbyssalChasm: r = 68;  g = 56;  b = 88;  break;
                     }
                     fillRect(ox + x * cell, oy + y * cell, cell, cell, r, g, b, 235);
                 }

@@ -23,20 +23,25 @@ struct Vec2 {
 };
 
 enum class Biome : uint8_t {
-    Limestone  = 0,  // Classic damp dark cavern (cool)
-    MineShaft  = 1,  // Abandoned timber-framed shafts & storage rooms (cool-neutral)
-    Geode      = 2,  // Crystalline amethyst/quartz chambers (chilly, shimmering)
-    Flooded    = 3,  // Lower-elevation sunken icy water tunnels (freezing)
-    Geothermal = 4,  // Volcanic basalt & scalding hydrothermal vents (hot)
+    Limestone    = 0,  // Classic damp dark cavern (+0.20m)
+    MineShaft    = 1,  // Abandoned timber-framed shafts (+0.45m)
+    Geode        = 2,  // Crystalline amethyst/quartz chambers (-0.20m)
+    Flooded      = 3,  // Sunken icy water tunnels (-1.65m)
+    Geothermal   = 4,  // Volcanic basalt & hydrothermal vents (-0.75m)
+    FungalGrotto = 5,  // Bioluminescent spore cavern (-0.45m)
+    IceCavern    = 6,  // High-elevation glacial frost ridge (+1.65m)
+    AbyssalChasm = 7,  // Deepest void-slate sinkhole (-2.40m)
 };
+
+constexpr int BIOME_COUNT = 8;
 
 // Smooth per-position biome blend weights (sum to 1.0)
 struct BiomeWeights {
-    std::array<float, 5> w{1.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    std::array<float, BIOME_COUNT> w{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 
     Biome dominant() const {
         int best = 0;
-        for (int i = 1; i < 5; ++i)
+        for (int i = 1; i < BIOME_COUNT; ++i)
             if (w[i] > w[best]) best = i;
         return static_cast<Biome>(best);
     }
@@ -112,8 +117,8 @@ struct Entity {
 };
 
 struct PlayerState {
-    Vec2  pos{7.5f, 7.5f};
-    float eyeY        = 1.15f;
+    Vec2  pos{12.5f, 12.5f};
+    float eyeY        = 1.35f;
     float angle       = 0.0f;
     float pitch       = 0.0f;
     float bobPhase    = 0.0f;
@@ -140,10 +145,10 @@ struct PlayerState {
     float blinkAmount   = 0.0f;
 
     // Inventory
-    int batteries    = 2;
-    int flares       = 3;
-    int pills        = 1;
-    int chalk        = 10;
+    int batteries    = 3;
+    int flares       = 4;
+    int pills        = 2;
+    int chalk        = 12;
     int fuses        = 0;
     int fusesNeeded  = 3;
     int secretsFound = 0;
@@ -152,7 +157,7 @@ struct PlayerState {
     // Feedback & psychological horror timers
     float damageFlash   = 0.0f;
     float fractureFlash = 0.0f;
-    float hudGlitch     = 0.0f;  // >0 when sanity causes HUD/biome lies
+    float hudGlitch     = 0.0f;
     float stepTimer     = 0.0f;
     Biome currentBiome  = Biome::Limestone;
     BiomeWeights biomeBlend{};
@@ -181,11 +186,14 @@ enum class MenuPage : uint8_t {
 
 inline const char* biomeName(Biome b) {
     switch (b) {
-        case Biome::Limestone:  return "LIMESTONE CAVERN";
-        case Biome::MineShaft:  return "ABANDONED MINE";
-        case Biome::Geode:      return "GEODE CHAMBER";
-        case Biome::Flooded:    return "SUBMERGED TUNNEL";
-        case Biome::Geothermal: return "HYDROTHERMAL VENTS";
+        case Biome::Limestone:    return "LIMESTONE CAVERN";
+        case Biome::MineShaft:    return "ABANDONED MINE";
+        case Biome::Geode:        return "GEODE CHAMBER";
+        case Biome::Flooded:      return "SUBMERGED TUNNEL";
+        case Biome::Geothermal:   return "HYDROTHERMAL VENTS";
+        case Biome::FungalGrotto: return "FUNGAL GROTTO";
+        case Biome::IceCavern:    return "GLACIAL ICE RIDGE";
+        case Biome::AbyssalChasm: return "ABYSSAL CHASM";
     }
     return "UNKNOWN";
 }

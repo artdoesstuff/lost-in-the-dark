@@ -146,7 +146,7 @@ public:
                 targetTemp = std::max(targetTemp, 37.2f + warm * 0.45f);
             }
         }
-        float tempRate = 0.09f + 0.15f * std::max(p.biomeBlend.w[3], p.biomeBlend.w[4]);
+        float tempRate = 0.09f + 0.16f * std::max({p.biomeBlend.w[3], p.biomeBlend.w[4], p.biomeBlend.w[6]});
         p.bodyTemp += (targetTemp - p.bodyTemp) * tempRate * dt;
         p.bodyTemp = std::clamp(p.bodyTemp, cfg::TEMP_MIN, cfg::TEMP_MAX);
 
@@ -166,6 +166,9 @@ public:
             if (!nearLight) p.sanity -= 1.35f * dt;
         } else if (p.biomeBlend.w[static_cast<int>(Biome::Geode)] > 0.4f) {
             p.sanity = std::min(100.0f, p.sanity + 0.50f * dt);
+        }
+        if (p.biomeBlend.w[static_cast<int>(Biome::FungalGrotto)] > 0.45f && p.speed < 0.2f) {
+            p.sanity -= 0.70f * dt; // breathing fungal spores when lingering still
         }
         p.sanity = std::clamp(p.sanity, 0.0f, 100.0f);
 
