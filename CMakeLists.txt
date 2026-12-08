@@ -64,6 +64,9 @@ target_link_libraries(LostInTheDark PRIVATE
     OpenGL::GL
 )
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+if(MSVC)
+    target_compile_definitions(LostInTheDark PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
+    target_compile_options(LostInTheDark PRIVATE /utf-8)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(LostInTheDark PRIVATE -Wall -Wextra -Wno-unused-parameter)
 endif()
