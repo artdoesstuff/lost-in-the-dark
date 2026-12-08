@@ -1,0 +1,79 @@
+name: Build Release Binaries
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake (MSVC)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build LostInTheDark.exe
+        run: cmake --build build --config Release -j
+
+      - name: Package Windows Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/LostInTheDark-Windows-x64
+          Copy-Item build/Release/LostInTheDark.exe dist/LostInTheDark-Windows-x64/
+          Copy-Item README.md dist/LostInTheDark-Windows-x64/
+          Compress-Archive -Path dist/LostInTheDark-Windows-x64/* -DestinationPath LostInTheDark-Windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LostInTheDark-Windows-x64
+          path: LostInTheDark-Windows-x64.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libasound2-dev
+
+      - name: Configure & Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+
+      - name: Package Linux Tarball
+        run: |
+          mkdir -p dist/LostInTheDark-Linux-x64
+          cp build/LostInTheDark dist/LostInTheDark-Linux-x64/
+          cp README.md dist/LostInTheDark-Linux-x64/
+          tar -czf LostInTheDark-Linux-x64.tar.gz -C dist LostInTheDark-Linux-x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LostInTheDark-Linux-x64
+          path: LostInTheDark-Linux-x64.tar.gz
+
+  release:
+    needs: [ windows, linux ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/LostInTheDark-Windows-x64/LostInTheDark-Windows-x64.zip
+            artifacts/LostInTheDark-Linux-x64/LostInTheDark-Linux-x64.tar.gz
