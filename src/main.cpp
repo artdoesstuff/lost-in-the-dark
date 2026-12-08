@@ -1,0 +1,204 @@
+#include "Core/Config.hpp"
+#include "Core/Types.hpp"
+#include "World/ProceduralTextures.hpp"
+#include "World/CaveGenerator.hpp"
+#include "Systems/AudioEngine.hpp"
+#include "Systems/PlayerSystem.hpp"
+#include "Systems/EntitySystem.hpp"
+#include "Render/GL.hpp"
+#include "Render/CaveMeshRenderer.hpp"
+#include "Render/HudOverlay.hpp"
+#include "Render/SanityShader.hpp"
+
+#include <SDL3/SDL.h>
+#include <iostream>
+#include <vector>
+
+using namespace litd;
+
+int main(int /*argc*/, char** /*argv*/) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
+        std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
+        return 1;
+    }
+
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+
+    SDL_Window* window = SDL_CreateWindow(
+        "Lost in the Dark",
+        cfg::WINDOW_W, cfg::WINDOW_H,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
+    );
+    if (!window) {
+        std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_GLContext glCtx = SDL_GL_CreateContext(window);
+    if (!glCtx) {
+        std::cerr << "SDL_GL_CreateContext failed: " << SDL_GetError() << "\n";
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+    SDL_GL_SetSwapInterval(1);
+
+    GL gl;
+    if (!gl.init()) {
+        std::cerr << "Failed to load OpenGL 3.3 Core functions.\n";
+        SDL_GL_DestroyContext(glCtx);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    std::cout << "[Lost in the Dark] Generating procedural assets & Wauvio-CPP audio...\n";
+    ProceduralAssets assets;
+    assets.generate();
+
+    CaveMeshRenderer worldRenderer;
+    SanityShader     postShader;
+    if (!worldRenderer.init(gl, assets) || !postShader.init(gl)) {
+        worldRenderer.shutdown();
+        postShader.shutdown();
+        SDL_GL_DestroyContext(glCtx);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    AudioEngine audio;
+    audio.init();
+
+    WorldMap            map;
+    std::vector<Entity> entities;
+    PlayerState         player;
+    PlayerSystem        playerSys;
+    EntitySystem        entitySys;
+    HudOverlay          hud;
+    Message             activeMsg;
+    ScreenMode          mode      = ScreenMode::Title;
+    bool                showMap   = false;
+    bool                showGuide = false;
+
+    auto pushMsg = [&](const std::string& text, float dur) {
+        activeMsg.text    = text;
+        activeMsg.timer   = dur;
+        activeMsg.maxTime = dur;
+    };
+
+    auto startNewRun = [&]() {
+        CaveGenerator::generate(map, entities);
+        player = PlayerState{};
+        player.pos        = map.spawnPos;
+        player.eyeY       = map.sampleFloorY(player.pos.x, player.pos.y) + 1.18f;
+        player.biomeBlend = map.sampleBiomeWeights(player.pos.x, player.pos.y);
+        mode              = ScreenMode::Playing;
+        showGuide         = false;
+        SDL_SetWindowRelativeMouseMode(window, true);
+        pushMsg("Find 3 Mine Fuses to power the Exit Lift. Press [H] for Entity Guide.", 5.0f);
+    };
+
+    // Background cave preview behind title screen
+    CaveGenerator::generate(map, entities, 42);
+    player.pos        = map.spawnPos;
+    player.eyeY       = map.sampleFloorY(player.pos.x, player.pos.y) + 1.18f;
+    player.biomeBlend = map.sampleBiomeWeights(player.pos.x, player.pos.y);
+
+    Uint64 lastCounter = SDL_GetPerformanceCounter();
+    const double freq  = static_cast<double>(SDL_GetPerformanceFrequency());
+    float elapsed      = 0.0f;
+    bool running       = true;
+
+    while (running) {
+        Uint64 now = SDL_GetPerformanceCounter();
+        float dt = static_cast<float>((now - lastCounter) / freq);
+        lastCounter = now;
+        dt = std::clamp(dt, 0.001f, 0.05f);
+        elapsed += dt;
+
+        float mouseDeltaX = 0.0f;
+        float mouseDeltaY = 0.0f;
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_EVENT_QUIT) {
+                running = false;
+            } else if (ev.type == SDL_EVENT_MOUSE_MOTION && mode == ScreenMode::Playing) {
+                mouseDeltaX += ev.motion.xrel;
+                mouseDeltaY += ev.motion.yrel;
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && mode == ScreenMode::Title) {
+                startNewRun();
+            } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
+                SDL_Scancode sc = ev.key.scancode;
+                if (sc == SDL_SCANCODE_ESCAPE) {
+                    running = false;
+                } else if (mode != ScreenMode::Playing &&
+                           (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER)) {
+                    startNewRun();
+                } else if (mode == ScreenMode::Playing) {
+                    if (sc == SDL_SCANCODE_TAB) {
+                        showMap = !showMap;
+                    } else if (sc == SDL_SCANCODE_H) {
+                        showGuide = !showGuide;
+                    } else {
+                        bool escaped = false;
+                        playerSys.handleActionKey(sc, player, map, audio, escaped, pushMsg);
+                        if (escaped) {
+                            mode = ScreenMode::Escaped;
+                            SDL_SetWindowRelativeMouseMode(window, false);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (mode == ScreenMode::Playing) {
+            const bool* keys = SDL_GetKeyboardState(nullptr);
+            bool escaped = false;
+            playerSys.update(dt, player, map, audio, keys, mouseDeltaX, mouseDeltaY, escaped, pushMsg);
+            if (escaped) {
+                mode = ScreenMode::Escaped;
+                SDL_SetWindowRelativeMouseMode(window, false);
+            } else {
+                float nearestThreat = entitySys.update(dt, entities, player, map, audio, pushMsg);
+                audio.updateContinuous(player.biomeBlend, player.sanity, player.bodyTemp, nearestThreat);
+                if (player.hp <= 0.0f) {
+                    player.hp = 0.0f;
+                    mode = ScreenMode::Dead;
+                    SDL_SetWindowRelativeMouseMode(window, false);
+                    audio.playOneShot(SfxId::HorrorStinger, 1.0f);
+                }
+            }
+            if (activeMsg.timer > 0.0f) activeMsg.timer = std::max(0.0f, activeMsg.timer - dt);
+        } else {
+            player.angle += 0.14f * dt;
+            audio.updateContinuous(player.biomeBlend, 85.0f, 37.0f, 20.0f);
+        }
+
+        // 1. Render sculpted 3D/2.5D cave world into FBO
+        postShader.bindWorldFBO();
+        worldRenderer.renderWorld(SanityShader::FBO_W, SanityShader::FBO_H, elapsed, player, map, entities);
+
+        // 2. Render crisp HUD overlay (unaffected by sanity shader distortion)
+        hud.render(mode, player, map, activeMsg, showMap, showGuide);
+
+        // 3. Apply sanity/frost/heat/underwater post-process to world + composite crisp HUD
+        int winW = cfg::WINDOW_W, winH = cfg::WINDOW_H;
+        SDL_GetWindowSizeInPixels(window, &winW, &winH);
+        postShader.present(winW, winH, elapsed, player, hud.pixels.data());
+        SDL_GL_SwapWindow(window);
+    }
+
+    audio.shutdown();
+    worldRenderer.shutdown();
+    postShader.shutdown();
+    SDL_GL_DestroyContext(glCtx);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}
