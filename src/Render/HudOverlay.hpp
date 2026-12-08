@@ -23,8 +23,10 @@ public:
     void render(ScreenMode mode,
                 MenuPage menuPage,
                 int menuIndex,
+                int optIndex,
                 float elapsed,
                 const PlayerState& p,
+                const GameSettings& settings,
                 const WorldMap& map,
                 const Message& msg,
                 bool showMap,
@@ -39,12 +41,19 @@ public:
         }
 
         if (mode != ScreenMode::Playing) {
-            renderMenuOrEndScreen(mode, menuPage, menuIndex, elapsed, p);
+            renderMenuOrEndScreen(mode, menuPage, menuIndex, optIndex, elapsed, p, settings);
             return;
         }
 
         // Crosshair
         fillRect(W / 2 - 1, H / 2 - 1, 2, 2, 215, 220, 230, 190);
+
+        // Contextual [E] interact prompt right below crosshair
+        if (!p.interactPrompt.empty()) {
+            int pw = static_cast<int>(p.interactPrompt.size()) * 6 + 14;
+            fillRect((W - pw) / 2, H / 2 + 12, pw, 15, 6, 8, 12, 195);
+            drawTextCentered(H / 2 + 16, p.interactPrompt, 1, 240, 220, 145);
+        }
 
         // Top-left: Biome, depth/elevation, and objective (with low-sanity HUD gaslighting)
         bool glitch = (p.hudGlitch > 0.01f);
@@ -217,55 +226,72 @@ private:
         drawText(92, 236, "TAB / H / ESC      MAP / ENTITY GUIDE / PAUSE", 1, 215, 215, 225);
     }
 
-    void renderMenuOrEndScreen(ScreenMode mode, MenuPage page, int menuIndex,
-                               float elapsed, const PlayerState& p) {
-        // Dark atmospheric backdrop letting the live 3D cave pan subtly behind it
+    void drawOptionsBox(int optIndex, const GameSettings& st) {
+        fillRect(108, 72, W - 216, 204, 6, 8, 14, 240);
+        drawTextCentered(86, "OPTIONS  ([A/D] ADJUST   [ESC] BACK)", 1, 235, 195, 105);
+
+        char row0[64], row1[64], row2[64], row3[64];
+        std::snprintf(row0, sizeof(row0), "MOUSE SENSITIVITY :  %.1fX", st.mouseSens);
+        std::snprintf(row1, sizeof(row1), "MASTER VOLUME     :  %d%%", static_cast<int>(st.masterVolume * 100.0f + 0.5f));
+        std::snprintf(row2, sizeof(row2), "INVERT Y-AXIS     :  %s", st.invertY ? "ON" : "OFF");
+        std::snprintf(row3, sizeof(row3), "FULLSCREEN        :  %s", st.fullscreen ? "ON" : "OFF");
+
+        const char* rows[5] = {row0, row1, row2, row3, "BACK"};
+        for (int i = 0; i < 5; ++i) {
+            bool sel = (i == optIndex);
+            int y = 116 + i * 26;
+            if (sel) {
+                fillRect(136, y - 4, W - 272, 19, 32, 36, 50, 230);
+                drawTextCentered(y + 1, std::string("> ") + rows[i] + " <", 1, 245, 202, 105);
+            } else {
+                drawTextCentered(y + 1, rows[i], 1, 185, 188, 200);
+            }
+        }
+    }
+
+    void renderMenuOrEndScreen(ScreenMode mode, MenuPage page, int menuIndex, int optIndex,
+                               float elapsed, const PlayerState& p, const GameSettings& settings) {
         fillRect(0, 0, W, H, 4, 5, 9, 175);
 
         if (mode == ScreenMode::Title) {
-            if (page == MenuPage::Controls) {
-                drawControlsBox();
-                return;
-            }
-            if (page == MenuPage::EntityGuide) {
-                drawEntityGuideBox();
-                return;
-            }
-
-            // Main Menu
-            fillRect(140, 38, W - 280, 274, 5, 6, 11, 205);
-            drawTextCentered(56, "LOST IN THE DARK", 3, 235, 235, 242);
-            drawTextCentered(94, "PROCEDURAL CAVERN SURVIVAL HORROR", 1, 155, 145, 175);
-            drawTextCentered(114, "FIND 3 MINE FUSES. WATCH YOUR SANITY & TEMP.", 1, 115, 215, 175);
-
-            const char* items[4] = {"DESCEND", "CONTROLS", "ENTITY GUIDE", "QUIT"};
-            for (int i = 0; i < 4; ++i) {
-                bool sel = (i == menuIndex);
-                int y = 152 + i * 28;
-                if (sel) {
-                    fillRect(210, y - 4, W - 420, 22, 32, 36, 50, 230);
-                    drawTextCentered(y + 2, std::string("> ") + items[i] + " <", 2, 245, 202, 105);
-                } else {
-                    drawTextCentered(y + 2, items[i], 2, 175, 178, 190);
-                }
-            }
-            drawTextCentered(286, "[W/S] OR ARROWS TO SELECT   [ENTER] TO CONFIRM", 1, 130, 134, 148);
-        } else if (mode == ScreenMode::Paused) {
-            if (page == MenuPage::Controls) { drawControlsBox(); return; }
+            if (page == MenuPage::Options)     { drawOptionsBox(optIndex, settings); return; }
+            if (page == MenuPage::Controls)    { drawControlsBox(); return; }
             if (page == MenuPage::EntityGuide) { drawEntityGuideBox(); return; }
 
-            fillRect(160, 56, W - 320, 236, 5, 6, 11, 225);
-            drawTextCentered(74, "PAUSED", 2, 232, 232, 240);
-            char seedStr[48];
-            std::snprintf(seedStr, sizeof(seedStr), "CAVERN SEED: %u", p.mapSeed);
-            drawTextCentered(102, seedStr, 1, 135, 145, 165);
+            fillRect(140, 32, W - 280, 290, 5, 6, 11, 205);
+            drawTextCentered(48, "LOST IN THE DARK", 3, 235, 235, 242);
+            drawTextCentered(86, "PROCEDURAL CAVERN SURVIVAL HORROR", 1, 155, 145, 175);
+            drawTextCentered(104, "FIND 3 MINE FUSES. WATCH YOUR SANITY & TEMP.", 1, 115, 215, 175);
 
-            const char* items[5] = {"RESUME", "CONTROLS", "ENTITY GUIDE", "MAIN MENU", "QUIT"};
+            const char* items[5] = {"DESCEND", "OPTIONS", "CONTROLS", "ENTITY GUIDE", "QUIT"};
             for (int i = 0; i < 5; ++i) {
                 bool sel = (i == menuIndex);
-                int y = 128 + i * 26;
+                int y = 136 + i * 26;
                 if (sel) {
-                    fillRect(210, y - 3, W - 420, 20, 32, 36, 50, 235);
+                    fillRect(210, y - 4, W - 420, 20, 32, 36, 50, 230);
+                    drawTextCentered(y + 1, std::string("> ") + items[i] + " <", 2, 245, 202, 105);
+                } else {
+                    drawTextCentered(y + 1, items[i], 2, 175, 178, 190);
+                }
+            }
+            drawTextCentered(292, "[W/S] OR ARROWS TO SELECT   [ENTER] TO CONFIRM", 1, 130, 134, 148);
+        } else if (mode == ScreenMode::Paused) {
+            if (page == MenuPage::Options)     { drawOptionsBox(optIndex, settings); return; }
+            if (page == MenuPage::Controls)    { drawControlsBox(); return; }
+            if (page == MenuPage::EntityGuide) { drawEntityGuideBox(); return; }
+
+            fillRect(160, 44, W - 320, 264, 5, 6, 11, 225);
+            drawTextCentered(60, "PAUSED", 2, 232, 232, 240);
+            char seedStr[48];
+            std::snprintf(seedStr, sizeof(seedStr), "CAVERN SEED: %u", p.mapSeed);
+            drawTextCentered(88, seedStr, 1, 135, 145, 165);
+
+            const char* items[6] = {"RESUME", "OPTIONS", "CONTROLS", "ENTITY GUIDE", "MAIN MENU", "QUIT"};
+            for (int i = 0; i < 6; ++i) {
+                bool sel = (i == menuIndex);
+                int y = 112 + i * 25;
+                if (sel) {
+                    fillRect(210, y - 3, W - 420, 19, 32, 36, 50, 235);
                     drawTextCentered(y + 1, std::string("> ") + items[i] + " <", 2, 245, 202, 105);
                 } else {
                     drawTextCentered(y + 1, items[i], 2, 175, 178, 190);

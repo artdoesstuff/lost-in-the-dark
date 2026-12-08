@@ -84,6 +84,8 @@ public:
         return true;
     }
 
+    void setMasterVolume(float v) { masterVol_.store(std::clamp(v, 0.0f, 1.0f)); }
+
     void shutdown() {
         running_ = false;
         if (stream_) {
@@ -150,7 +152,8 @@ private:
     };
 
     SDL_AudioStream* stream_ = nullptr;
-    std::atomic<bool> running_{false};
+    std::atomic<bool>  running_{false};
+    std::atomic<float> masterVol_{0.85f};
     std::mutex mtx_;
 
     std::array<SoundClip, static_cast<int>(SfxId::COUNT)> clips_{};
@@ -329,8 +332,9 @@ private:
             }
 
             // Soft limiter
-            outInterleaved[i * 2 + 0] = std::tanh(l * 0.9f);
-            outInterleaved[i * 2 + 1] = std::tanh(r * 0.9f);
+            float mv = masterVol_.load();
+            outInterleaved[i * 2 + 0] = std::tanh(l * 0.9f * mv);
+            outInterleaved[i * 2 + 1] = std::tanh(r * 0.9f * mv);
         }
     }
 };

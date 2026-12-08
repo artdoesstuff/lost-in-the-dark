@@ -21,11 +21,14 @@ public:
                 const bool* keys,
                 float mouseDeltaX,
                 float mouseDeltaY,
+                const GameSettings& settings,
                 bool& escapedOut,
                 const MsgCallback& pushMsg) {
         // 1. Turning (mouse yaw + pitch, plus arrow-key turn)
-        p.angle += mouseDeltaX * cfg::MOUSE_SENS;
-        p.pitch = std::clamp(p.pitch - mouseDeltaY * cfg::MOUSE_SENS * 0.85f, -0.58f, 0.58f);
+        float sens = cfg::MOUSE_SENS * settings.mouseSens;
+        float ySign = settings.invertY ? 1.0f : -1.0f;
+        p.angle += mouseDeltaX * sens;
+        p.pitch = std::clamp(p.pitch + mouseDeltaY * sens * 0.85f * ySign, -0.58f, 0.58f);
         if (keys[SDL_SCANCODE_LEFT])  p.angle -= cfg::TURN_KEY_SPD * dt;
         if (keys[SDL_SCANCODE_RIGHT]) p.angle += cfg::TURN_KEY_SPD * dt;
 
@@ -193,6 +196,30 @@ public:
 
         p.damageFlash   = std::max(0.0f, p.damageFlash - 1.8f * dt);
         p.fractureFlash = std::max(0.0f, p.fractureFlash - 2.4f * dt);
+
+        // 8b. Contextual [E] prompt when looking at interactive tiles
+        p.interactPrompt.clear();
+        for (float d = 0.35f; d <= 2.1f; d += 0.12f) {
+            float wx = p.pos.x + std::cos(p.angle) * d;
+            float wz = p.pos.y + std::sin(p.angle) * d;
+            TileType t = map.tileAt(static_cast<int>(std::floor(wx)), static_cast<int>(std::floor(wz)));
+            if (t == TileType::MineDoor) {
+                p.interactPrompt = "[E] PRY OPEN DOOR";
+                break;
+            } else if (t == TileType::CrackedWall) {
+                p.interactPrompt = "[E] BREAK CRACKED WALL";
+                break;
+            } else if (t == TileType::ExitLadder) {
+                if (p.fuses >= p.fusesNeeded)
+                    p.interactPrompt = "[E] ASCEND EXIT LIFT";
+                else
+                    p.interactPrompt = "EXIT LIFT UNPOWERED (NEED "
+                                     + std::to_string(p.fusesNeeded - p.fuses) + " FUSE)";
+                break;
+            } else if (isSolidTile(t)) {
+                break;
+            }
+        }
 
         // 9. Item pickups
         for (auto& item : map.items) {

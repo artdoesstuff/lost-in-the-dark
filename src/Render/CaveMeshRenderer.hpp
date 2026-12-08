@@ -299,13 +299,20 @@ public:
             uniform sampler2D uTex;
             uniform vec3  uCamPos;
             uniform vec3  uCamDir;
+            uniform float uTime;
             uniform float uFlashPower;
             uniform float uSelfLit;
+            uniform float uTwitch;
             uniform vec3  uFogColor;
             out vec4 FragColor;
 
             void main() {
-                vec4 tex = texture(uTex, vUV);
+                vec2 uv = vUV;
+                if (uTwitch > 0.01) {
+                    float band = step(0.65, fract(sin(floor(uv.y * 24.0) * 91.7 + floor(uTime * 18.0)) * 43758.5));
+                    uv.x += band * (sin(uTime * 55.0) * 0.09 * uTwitch);
+                }
+                vec4 tex = texture(uTex, clamp(uv, 0.0, 1.0));
                 if (tex.a < 0.22) discard;
 
                 float dist = length(uCamPos - vWorldPos);
@@ -696,6 +703,7 @@ public:
 
         gl_->UseProgram(spriteProg_);
         gl_->UniformMatrix4fv(gl_->GetUniformLocation(spriteProg_, "uViewProj"), 1, GL_FALSE, vp.m.data());
+        gl_->Uniform1f(gl_->GetUniformLocation(spriteProg_, "uTime"), elapsed);
         gl_->Uniform3f(gl_->GetUniformLocation(spriteProg_, "uCamPos"), camPos.x, camPos.y, camPos.z);
         gl_->Uniform3f(gl_->GetUniformLocation(spriteProg_, "uCamDir"), camDir.x, camDir.y, camDir.z);
         gl_->Uniform1f(gl_->GetUniformLocation(spriteProg_, "uFlashPower"), flashPower);
@@ -705,10 +713,11 @@ public:
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-        auto drawBillboard = [&](Vec3 basePos, float w, float h, GLuint tex, float selfLit) {
+        auto drawBillboard = [&](Vec3 basePos, float w, float h, GLuint tex, float selfLit, float twitch) {
             gl_->ActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, tex);
             gl_->Uniform1f(gl_->GetUniformLocation(spriteProg_, "uSelfLit"), selfLit);
+            gl_->Uniform1f(gl_->GetUniformLocation(spriteProg_, "uTwitch"), twitch);
 
             Vec3 hw = rightVec * (w * 0.5f);
             Vec3 bl = basePos - hw;
@@ -729,9 +738,37 @@ public:
         for (const auto& e : entities) {
             if (!e.active) continue;
             float fy = map.sampleFloorY(e.pos.x, e.pos.y);
-            float selfLit = (e.type == EntityType::VentLurker || e.type == EntityType::FrostWeep) ? 0.65f : 0.12f;
-            drawBillboard({e.pos.x, fy, e.pos.y}, 1.25f, 1.85f,
-                          entityGLTex_[static_cast<int>(e.type)], selfLit);
+            float w = 1.25f, h = 1.85f, yOff = 0.0f, twitch = 0.0f;
+            float breath = std::sin(elapsed * 2.8f + e.stateTimer);
+
+            switch (e.type) {
+                case EntityType::FrostWeep:
+                    yOff = 0.18f + std::sin(elapsed * 2.2f + e.stateTimer) * 0.10f;
+                    h += breath * 0.05f;
+                    break;
+                case EntityType::TorchHater:
+                    w += e.aggro * 0.35f + std::sin(elapsed * 14.0f) * 0.04f * e.aggro;
+                    yOff = 0.12f + std::sin(elapsed * 5.0f) * 0.06f * (0.3f + e.aggro);
+                    twitch = e.aggro * 0.65f;
+                    break;
+                case EntityType::BlinkFeeder:
+                    twitch = 0.35f;
+                    h += std::sin(elapsed * 9.0f) * 0.04f;
+                    break;
+                case EntityType::Phantom:
+                    twitch = 1.0f;
+                    w += std::sin(elapsed * 16.0f) * 0.08f;
+                    break;
+                default:
+                    h += breath * 0.06f;
+                    w -= breath * 0.03f;
+                    break;
+            }
+
+            float selfLit = (e.type == EntityType::VentLurker || e.type == EntityType::FrostWeep)
+                          ? 0.68f : (e.type == EntityType::TorchHater ? 0.22f + e.aggro * 0.45f : 0.14f);
+            drawBillboard({e.pos.x, fy + yOff, e.pos.y}, w, h,
+                          entityGLTex_[static_cast<int>(e.type)], selfLit, twitch);
         }
         for (const auto& it : map.items) {
             if (it.collected) continue;
@@ -739,10 +776,10 @@ public:
             float bob = std::sin(elapsed * 2.6f + it.pos.x) * 0.05f;
             float selfLit = (it.type == ItemType::Fuse) ? 0.85f : 0.25f;
             drawBillboard({it.pos.x, fy + 0.06f + bob, it.pos.y}, 0.55f, 0.55f,
-                          itemGLTex_[static_cast<int>(it.type)], selfLit);
+                          itemGLTex_[static_cast<int>(it.type)], selfLit, 0.0f);
         }
         for (const auto& fl : map.flares) {
-            drawBillboard({fl.pos.x, fl.y, fl.pos.y}, 0.52f, 0.52f, flareGLTex_, 1.25f);
+            drawBillboard({fl.pos.x, fl.y, fl.pos.y}, 0.52f, 0.52f, flareGLTex_, 1.25f, 0.0f);
         }
 
         if (waterVertCount_ > 0) {

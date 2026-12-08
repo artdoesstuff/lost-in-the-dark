@@ -165,6 +165,7 @@ struct PlayerState {
     Biome currentBiome  = Biome::Limestone;
     BiomeWeights biomeBlend{};
     uint32_t mapSeed    = 0;
+    std::string interactPrompt;
 };
 
 struct Message {
@@ -181,8 +182,16 @@ enum class ScreenMode : uint8_t {
     Escaped,
 };
 
+struct GameSettings {
+    float mouseSens    = 1.0f;   // 0.4 .. 2.4 multiplier
+    float masterVolume = 0.85f;  // 0.0 .. 1.0
+    bool  invertY      = false;
+    bool  fullscreen   = true;
+};
+
 enum class MenuPage : uint8_t {
     Main = 0,
+    Options,
     Controls,
     EntityGuide,
 };

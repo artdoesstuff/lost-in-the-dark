@@ -40,7 +40,7 @@ Explore five interconnected underground biomes, survive six distinct entities, m
 
 ## Build (Linux)
 ```bash
-cmake -B build
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/LostInTheDark
 ```
