@@ -44,14 +44,14 @@ struct BiomeWeights {
 
 enum class TileType : uint8_t {
     Floor        = 0,
-    RockWall     = 1,  // Standard limestone rock
-    MineTimber   = 2,  // Abandoned mine shaft support wall
-    GeodeWall    = 3,  // Crystalline geode wall
-    FloodedWall  = 4,  // Wet mossy sunken cavern wall
-    VentWall     = 5,  // Glowing basalt geothermal fissure wall
-    CrackedWall  = 6,  // Breakable / passable secret wall (interact E to pry open)
-    MineDoor     = 7,  // Rusted/wooden abandoned room door (interact E to open)
-    ExitLadder   = 8,  // Surface ascent shaft (win objective once 3 fuses collected)
+    RockWall     = 1,
+    MineTimber   = 2,
+    GeodeWall    = 3,
+    FloodedWall  = 4,
+    VentWall     = 5,
+    CrackedWall  = 6,
+    MineDoor     = 7,
+    ExitLadder   = 8,
 };
 
 inline bool isSolidTile(TileType t) {
@@ -89,13 +89,13 @@ struct ChalkMark {
 };
 
 enum class EntityType : uint8_t {
-    StillHunter = 0,  // Hunts movement: freeze when it rumbles nearby
-    BlinkFeeder = 1,  // Advances rapidly when you blink or flashlight flickers
-    TorchHater  = 2,  // Enraged by direct flashlight beams: kill light to pass
-    Mimic       = 3,  // Echoes footsteps, drains sanity when stared at
-    FrostWeep   = 4,  // Flooded/cold stalker: drains body temp, repelled by flares/vents
-    VentLurker  = 5,  // Heat/sound predator: drawn to sprint/flares, loses you in cold water or crouch
-    Phantom     = 6,  // Sanity hallucination: vanishes when flashlight hits it or on blink
+    StillHunter = 0,
+    BlinkFeeder = 1,
+    TorchHater  = 2,
+    Mimic       = 3,
+    FrostWeep   = 4,
+    VentLurker  = 5,
+    Phantom     = 6,
 };
 
 struct Entity {
@@ -113,16 +113,16 @@ struct Entity {
 
 struct PlayerState {
     Vec2  pos{7.5f, 7.5f};
-    float eyeY        = 1.15f;    // Smooth 3D vertical camera elevation (drops in lower water caves!)
-    float angle       = 0.0f;     // Yaw (radians)
-    float pitch       = 0.0f;     // Pitch (radians, mouse look up/down)
+    float eyeY        = 1.15f;
+    float angle       = 0.0f;
+    float pitch       = 0.0f;
     float bobPhase    = 0.0f;
     float speed       = 0.0f;
 
     // Survival vitals
     float hp          = 100.0f;
     float sanity      = 100.0f;
-    float bodyTemp    = 37.0f;    // Celsius
+    float bodyTemp    = 37.0f;
     float stamina     = 100.0f;
     float battery     = 100.0f;
 
@@ -132,7 +132,7 @@ struct PlayerState {
     bool  crouching         = false;
     bool  sprinting         = false;
     bool  inWater           = false;
-    float waterDepth        = 0.0f; // 0..1 smooth submersion/wading factor
+    float waterDepth        = 0.0f;
 
     // Blink mechanic
     float blinkTimer    = 0.0f;
@@ -143,18 +143,20 @@ struct PlayerState {
     int batteries    = 2;
     int flares       = 3;
     int pills        = 1;
-    int chalk        = 8;
+    int chalk        = 10;
     int fuses        = 0;
     int fusesNeeded  = 3;
     int secretsFound = 0;
     int notesRead    = 0;
 
-    // Feedback timers
+    // Feedback & psychological horror timers
     float damageFlash   = 0.0f;
     float fractureFlash = 0.0f;
+    float hudGlitch     = 0.0f;  // >0 when sanity causes HUD/biome lies
     float stepTimer     = 0.0f;
     Biome currentBiome  = Biome::Limestone;
     BiomeWeights biomeBlend{};
+    uint32_t mapSeed    = 0;
 };
 
 struct Message {
@@ -165,9 +167,16 @@ struct Message {
 
 enum class ScreenMode : uint8_t {
     Title,
+    Paused,
     Playing,
     Dead,
     Escaped,
+};
+
+enum class MenuPage : uint8_t {
+    Main = 0,
+    Controls,
+    EntityGuide,
 };
 
 inline const char* biomeName(Biome b) {

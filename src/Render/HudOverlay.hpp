@@ -11,8 +11,6 @@
 
 namespace litd {
 
-// Crisp transparent RGBA8 HUD & Overlay buffer composited AFTER the sanity shader
-// so UI text, vitals, messages, and the [H] Entity Field Guide stay 100% readable.
 class HudOverlay {
 public:
     static constexpr int W = cfg::RENDER_W;
@@ -23,6 +21,9 @@ public:
     HudOverlay() : pixels(W * H * 4, 0) {}
 
     void render(ScreenMode mode,
+                MenuPage menuPage,
+                int menuIndex,
+                float elapsed,
                 const PlayerState& p,
                 const WorldMap& map,
                 const Message& msg,
@@ -38,21 +39,29 @@ public:
         }
 
         if (mode != ScreenMode::Playing) {
-            renderOverlayScreen(mode, p);
+            renderMenuOrEndScreen(mode, menuPage, menuIndex, elapsed, p);
             return;
         }
 
         // Crosshair
         fillRect(W / 2 - 1, H / 2 - 1, 2, 2, 215, 220, 230, 190);
 
-        // Top-left: Biome, depth/elevation, and objective
-        fillRect(8, 8, 250, 38, 6, 8, 12, 180);
-        drawText(14, 13, biomeName(p.currentBiome), 1, 215, 220, 235);
+        // Top-left: Biome, depth/elevation, and objective (with low-sanity HUD gaslighting)
+        bool glitch = (p.hudGlitch > 0.01f);
+        const char* bLabel = biomeName(p.currentBiome);
+        if (glitch) {
+            static const char* lies[] = {"BEHIND YOU", "DON'T BLINK", "YOU NEVER LEFT", "IT IS WATCHING"};
+            bLabel = lies[static_cast<int>(elapsed * 5.0f) % 4];
+        }
+
+        fillRect(8, 8, 254, 38, 6, 8, 12, 180);
+        drawText(14, 13, bLabel, 1, glitch ? 235 : 215, glitch ? 75 : 220, glitch ? 85 : 235);
         char objBuf[72];
+        int dispFuses = glitch ? 0 : p.fuses;
         std::snprintf(objBuf, sizeof(objBuf), "FUSES:%d/%d  SECRETS:%d  Y:%+.1fM",
-                      p.fuses, p.fusesNeeded, p.secretsFound, p.eyeY - 1.15f);
-        drawText(14, 24, objBuf, 1, 115, 225, 180);
-        drawText(14, 35, "[H] ENTITY GUIDE   [TAB] MAP", 1, 145, 150, 165);
+                      dispFuses, p.fusesNeeded, p.secretsFound, p.eyeY - 1.18f);
+        drawText(14, 24, objBuf, 1, glitch ? 225 : 115, glitch ? 95 : 225, glitch ? 95 : 180);
+        drawText(14, 35, "[H] GUIDE  [TAB] MAP  [ESC] PAUSE", 1, 145, 150, 165);
 
         // Bottom-left: Vitals
         fillRect(8, H - 64, 216, 56, 6, 8, 12, 185);
@@ -117,21 +126,8 @@ public:
             fillRect(px - 1, py - 1, 3, 3, 95, 250, 160, 255);
         }
 
-        // Toggleable [H] Entity Counterplay Field Guide
         if (showGuide) {
-            fillRect(54, 52, W - 108, 224, 6, 8, 14, 235);
-            drawTextCentered(62, "ENTITY FIELD GUIDE  ([H] TO CLOSE)", 1, 235, 195, 105);
-            drawText(68,  84, "THE STILLNESS   - HEARS RUMBLE? STOP MOVING COMPLETELY.", 1, 215, 215, 225);
-            drawText(68, 106, "THE BLINKER     - SURGES WHEN YOU BLINK OR LIGHT FLICKERS.", 1, 215, 215, 225);
-            drawText(68, 118, "                  KEEP FLASHLIGHT HEALTHY & BACK AWAY.", 1, 155, 165, 180);
-            drawText(68, 138, "THE MOTH        - AGGROS ON FLASHLIGHT BEAM. KILL LIGHT [F].", 1, 215, 215, 225);
-            drawText(68, 160, "THE HOLLOW      - DRAINS SANITY IF STARED AT. LOOK AWAY", 1, 215, 215, 225);
-            drawText(68, 172, "                  AND WALK PAST; USE [Q] PILLS IF LOW.", 1, 155, 165, 180);
-            drawText(68, 192, "THE FROST-WEEP  - FREEZES YOU IN FLOODED CAVES. DROP A", 1, 130, 205, 255);
-            drawText(68, 204, "                  FLARE [G] OR RETREAT TO VENTS TO REPEL.", 1, 155, 165, 180);
-            drawText(68, 224, "THE CINDER      - HUNTS SPRINTING & FLARES. CROUCH [CTRL]", 1, 250, 140, 80);
-            drawText(68, 236, "                  OR WADE IN WATER, OR BAIT IT WITH A FLARE.", 1, 155, 165, 180);
-            drawText(68, 256, "PHANTOMS        - SHINE FLASHLIGHT OR BLINK TO VANISH.", 1, 195, 145, 235);
+            drawEntityGuideBox();
         }
     }
 
@@ -179,31 +175,104 @@ private:
         fillRect(x, y, fw, h, r, g, b, 255);
     }
 
-    void renderOverlayScreen(ScreenMode mode, const PlayerState& p) {
-        fillRect(0, 0, W, H, 5, 6, 10, 215);
+    void drawEntityGuideBox() {
+        fillRect(50, 48, W - 100, 244, 6, 8, 14, 240);
+        drawTextCentered(60, "ENTITY FIELD GUIDE  ([H] OR [ESC] TO CLOSE)", 1, 235, 195, 105);
+        drawText(66,  84, "THE STILLNESS   - HEARS RUMBLE? STOP MOVING COMPLETELY.", 1, 215, 215, 225);
+        drawText(66, 106, "THE BLINKER     - SURGES WHEN YOU BLINK OR LIGHT FLICKERS.", 1, 215, 215, 225);
+        drawText(66, 118, "                  KEEP FLASHLIGHT HEALTHY & BACK AWAY.", 1, 155, 165, 180);
+        drawText(66, 138, "THE MOTH        - AGGROS ON FLASHLIGHT BEAM. KILL LIGHT [F].", 1, 215, 215, 225);
+        drawText(66, 160, "THE HOLLOW      - DRAINS SANITY IF STARED AT. LOOK AWAY", 1, 215, 215, 225);
+        drawText(66, 172, "                  AND WALK PAST; USE [Q] PILLS IF LOW.", 1, 155, 165, 180);
+        drawText(66, 192, "THE FROST-WEEP  - FREEZES YOU IN FLOODED CAVES. DROP A", 1, 130, 205, 255);
+        drawText(66, 204, "                  FLARE [G] OR RETREAT TO VENTS TO REPEL.", 1, 155, 165, 180);
+        drawText(66, 224, "THE CINDER      - HUNTS SPRINTING & FLARES. CROUCH [CTRL]", 1, 250, 140, 80);
+        drawText(66, 236, "                  OR WADE IN WATER, OR BAIT IT WITH A FLARE.", 1, 155, 165, 180);
+        drawText(66, 256, "PHANTOMS        - SHINE FLASHLIGHT OR BLINK TO VANISH.", 1, 195, 145, 235);
+    }
+
+    void drawControlsBox() {
+        fillRect(72, 68, W - 144, 210, 6, 8, 14, 240);
+        drawTextCentered(82, "CONTROLS  ([ESC] / [ENTER] TO BACK)", 1, 235, 195, 105);
+        drawText(92, 108, "W A S D / ARROWS   MOVE & STRAFE", 1, 215, 215, 225);
+        drawText(92, 124, "MOUSE              LOOK (YAW & PITCH)", 1, 215, 215, 225);
+        drawText(92, 140, "LEFT SHIFT         SPRINT", 1, 215, 215, 225);
+        drawText(92, 156, "LEFT CTRL / ALT    CROUCH (QUIET)", 1, 215, 215, 225);
+        drawText(92, 172, "F / R              TOGGLE FLASHLIGHT / RELOAD BATTERY", 1, 215, 215, 225);
+        drawText(92, 188, "G / Q              DROP FLARE (HEAT+LIGHT) / TAKE PILLS", 1, 215, 215, 225);
+        drawText(92, 204, "E / C              INTERACT (DOORS, CRACKS, LIFT) / CHALK", 1, 215, 215, 225);
+        drawText(92, 220, "SPACE              MANUAL BLINK", 1, 215, 215, 225);
+        drawText(92, 236, "TAB / H / ESC      MAP / ENTITY GUIDE / PAUSE", 1, 215, 215, 225);
+    }
+
+    void renderMenuOrEndScreen(ScreenMode mode, MenuPage page, int menuIndex,
+                               float elapsed, const PlayerState& p) {
+        // Dark atmospheric backdrop letting the live 3D cave pan subtly behind it
+        fillRect(0, 0, W, H, 4, 5, 9, 175);
+
         if (mode == ScreenMode::Title) {
-            drawTextCentered(56, "LOST IN THE DARK", 3, 232, 232, 240);
-            drawTextCentered(96, "PROCEDURAL 2.5D/3D CAVE SURVIVAL HORROR", 1, 155, 148, 175);
-            drawTextCentered(132, "FIND 3 MINE FUSES TO POWER THE EXIT LIFT", 1, 120, 220, 180);
-            drawTextCentered(162, "WASD: MOVE   MOUSE: LOOK   SHIFT: SPRINT   CTRL: CROUCH", 1, 195, 195, 205);
-            drawTextCentered(178, "F: FLASHLIGHT   R: BATTERY   G: FLARE   Q: PILLS", 1, 195, 195, 205);
-            drawTextCentered(194, "E: DOORS / CRACKED WALLS   C: CHALK   SPACE: BLINK", 1, 195, 195, 205);
-            drawTextCentered(210, "H: ENTITY COUNTER GUIDE   TAB: MAP   ESC: QUIT", 1, 195, 195, 205);
-            drawTextCentered(262, "PRESS [ENTER] OR CLICK TO DESCEND", 2, 240, 195, 100);
+            if (page == MenuPage::Controls) {
+                drawControlsBox();
+                return;
+            }
+            if (page == MenuPage::EntityGuide) {
+                drawEntityGuideBox();
+                return;
+            }
+
+            // Main Menu
+            fillRect(140, 38, W - 280, 274, 5, 6, 11, 205);
+            drawTextCentered(56, "LOST IN THE DARK", 3, 235, 235, 242);
+            drawTextCentered(94, "PROCEDURAL CAVERN SURVIVAL HORROR", 1, 155, 145, 175);
+            drawTextCentered(114, "FIND 3 MINE FUSES. WATCH YOUR SANITY & TEMP.", 1, 115, 215, 175);
+
+            const char* items[4] = {"DESCEND", "CONTROLS", "ENTITY GUIDE", "QUIT"};
+            for (int i = 0; i < 4; ++i) {
+                bool sel = (i == menuIndex);
+                int y = 152 + i * 28;
+                if (sel) {
+                    fillRect(210, y - 4, W - 420, 22, 32, 36, 50, 230);
+                    drawTextCentered(y + 2, std::string("> ") + items[i] + " <", 2, 245, 202, 105);
+                } else {
+                    drawTextCentered(y + 2, items[i], 2, 175, 178, 190);
+                }
+            }
+            drawTextCentered(286, "[W/S] OR ARROWS TO SELECT   [ENTER] TO CONFIRM", 1, 130, 134, 148);
+        } else if (mode == ScreenMode::Paused) {
+            if (page == MenuPage::Controls) { drawControlsBox(); return; }
+            if (page == MenuPage::EntityGuide) { drawEntityGuideBox(); return; }
+
+            fillRect(160, 56, W - 320, 236, 5, 6, 11, 225);
+            drawTextCentered(74, "PAUSED", 2, 232, 232, 240);
+            char seedStr[48];
+            std::snprintf(seedStr, sizeof(seedStr), "CAVERN SEED: %u", p.mapSeed);
+            drawTextCentered(102, seedStr, 1, 135, 145, 165);
+
+            const char* items[5] = {"RESUME", "CONTROLS", "ENTITY GUIDE", "MAIN MENU", "QUIT"};
+            for (int i = 0; i < 5; ++i) {
+                bool sel = (i == menuIndex);
+                int y = 128 + i * 26;
+                if (sel) {
+                    fillRect(210, y - 3, W - 420, 20, 32, 36, 50, 235);
+                    drawTextCentered(y + 1, std::string("> ") + items[i] + " <", 2, 245, 202, 105);
+                } else {
+                    drawTextCentered(y + 1, items[i], 2, 175, 178, 190);
+                }
+            }
         } else if (mode == ScreenMode::Dead) {
             drawTextCentered(98, "YOU WERE LOST IN THE DARK", 2, 225, 62, 62);
             char buf[96];
             std::snprintf(buf, sizeof(buf), "FUSES:%d/%d   SECRETS:%d   NOTES:%d",
                           p.fuses, p.fusesNeeded, p.secretsFound, p.notesRead);
             drawTextCentered(152, buf, 1, 200, 195, 205);
-            drawTextCentered(208, "PRESS [ENTER] TO DESCEND AGAIN", 1, 230, 220, 185);
+            drawTextCentered(208, "PRESS [ENTER] TO DESCEND AGAIN   [ESC] MENU", 1, 230, 220, 185);
         } else if (mode == ScreenMode::Escaped) {
             drawTextCentered(94, "YOU REACHED THE SURFACE", 2, 110, 240, 160);
             char buf[96];
             std::snprintf(buf, sizeof(buf), "SANITY:%d%%   TEMP:%.1fC   SECRETS:%d   NOTES:%d",
                           static_cast<int>(p.sanity), p.bodyTemp, p.secretsFound, p.notesRead);
             drawTextCentered(148, buf, 1, 205, 220, 210);
-            drawTextCentered(206, "PRESS [ENTER] FOR A NEW PROCEDURAL CAVERN", 1, 230, 220, 185);
+            drawTextCentered(206, "PRESS [ENTER] FOR A NEW CAVERN   [ESC] MENU", 1, 230, 220, 185);
         }
     }
 };

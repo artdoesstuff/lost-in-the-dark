@@ -28,16 +28,18 @@ int main(int /*argc*/, char** /*argv*/) {
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 
+    // Force fullscreen while keeping internal rendering resolution (960x540 FBO + 640x360 HUD)
     SDL_Window* window = SDL_CreateWindow(
         "Lost in the Dark",
         cfg::WINDOW_W, cfg::WINDOW_H,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
+        SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN
     );
     if (!window) {
         std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
         SDL_Quit();
         return 1;
     }
+    SDL_SetWindowFullscreen(window, true);
 
     SDL_GLContext glCtx = SDL_GL_CreateContext(window);
     if (!glCtx) {
@@ -83,6 +85,8 @@ int main(int /*argc*/, char** /*argv*/) {
     HudOverlay          hud;
     Message             activeMsg;
     ScreenMode          mode      = ScreenMode::Title;
+    MenuPage            menuPage  = MenuPage::Main;
+    int                 menuIndex = 0;
     bool                showMap   = false;
     bool                showGuide = false;
 
@@ -93,22 +97,26 @@ int main(int /*argc*/, char** /*argv*/) {
     };
 
     auto startNewRun = [&]() {
-        CaveGenerator::generate(map, entities);
+        CaveGenerator::generate(map, entities, 0);
         player = PlayerState{};
         player.pos        = map.spawnPos;
         player.eyeY       = map.sampleFloorY(player.pos.x, player.pos.y) + 1.18f;
         player.biomeBlend = map.sampleBiomeWeights(player.pos.x, player.pos.y);
+        player.mapSeed    = map.mapSeed;
         mode              = ScreenMode::Playing;
+        menuPage          = MenuPage::Main;
         showGuide         = false;
+        showMap           = false;
         SDL_SetWindowRelativeMouseMode(window, true);
         pushMsg("Find 3 Mine Fuses to power the Exit Lift. Press [H] for Entity Guide.", 5.0f);
     };
 
     // Background cave preview behind title screen
-    CaveGenerator::generate(map, entities, 42);
+    CaveGenerator::generate(map, entities, 0);
     player.pos        = map.spawnPos;
     player.eyeY       = map.sampleFloorY(player.pos.x, player.pos.y) + 1.18f;
     player.biomeBlend = map.sampleBiomeWeights(player.pos.x, player.pos.y);
+    player.mapSeed    = map.mapSeed;
 
     Uint64 lastCounter = SDL_GetPerformanceCounter();
     const double freq  = static_cast<double>(SDL_GetPerformanceFrequency());
@@ -131,17 +139,81 @@ int main(int /*argc*/, char** /*argv*/) {
             } else if (ev.type == SDL_EVENT_MOUSE_MOTION && mode == ScreenMode::Playing) {
                 mouseDeltaX += ev.motion.xrel;
                 mouseDeltaY += ev.motion.yrel;
-            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && mode == ScreenMode::Title) {
-                startNewRun();
             } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
                 SDL_Scancode sc = ev.key.scancode;
-                if (sc == SDL_SCANCODE_ESCAPE) {
-                    running = false;
-                } else if (mode != ScreenMode::Playing &&
-                           (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER)) {
-                    startNewRun();
+
+                if (mode == ScreenMode::Title) {
+                    if (menuPage != MenuPage::Main) {
+                        if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER)
+                            menuPage = MenuPage::Main;
+                    } else {
+                        if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
+                            menuIndex = (menuIndex + 3) % 4;
+                            audio.playOneShot(SfxId::FlashlightClick, 0.45f);
+                        } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
+                            menuIndex = (menuIndex + 1) % 4;
+                            audio.playOneShot(SfxId::FlashlightClick, 0.45f);
+                        } else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) {
+                            audio.playOneShot(SfxId::FlashlightClick, 0.65f);
+                            if (menuIndex == 0) startNewRun();
+                            else if (menuIndex == 1) menuPage = MenuPage::Controls;
+                            else if (menuIndex == 2) menuPage = MenuPage::EntityGuide;
+                            else if (menuIndex == 3) running = false;
+                        } else if (sc == SDL_SCANCODE_ESCAPE) {
+                            running = false;
+                        }
+                    }
+                } else if (mode == ScreenMode::Paused) {
+                    if (menuPage != MenuPage::Main) {
+                        if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER)
+                            menuPage = MenuPage::Main;
+                    } else {
+                        if (sc == SDL_SCANCODE_ESCAPE) {
+                            mode = ScreenMode::Playing;
+                            SDL_SetWindowRelativeMouseMode(window, true);
+                        } else if (sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_W) {
+                            menuIndex = (menuIndex + 4) % 5;
+                            audio.playOneShot(SfxId::FlashlightClick, 0.45f);
+                        } else if (sc == SDL_SCANCODE_DOWN || sc == SDL_SCANCODE_S) {
+                            menuIndex = (menuIndex + 1) % 5;
+                            audio.playOneShot(SfxId::FlashlightClick, 0.45f);
+                        } else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) {
+                            audio.playOneShot(SfxId::FlashlightClick, 0.65f);
+                            if (menuIndex == 0) {
+                                mode = ScreenMode::Playing;
+                                SDL_SetWindowRelativeMouseMode(window, true);
+                            } else if (menuIndex == 1) {
+                                menuPage = MenuPage::Controls;
+                            } else if (menuIndex == 2) {
+                                menuPage = MenuPage::EntityGuide;
+                            } else if (menuIndex == 3) {
+                                mode = ScreenMode::Title;
+                                menuIndex = 0;
+                                menuPage = MenuPage::Main;
+                            } else if (menuIndex == 4) {
+                                running = false;
+                            }
+                        }
+                    }
+                } else if (mode == ScreenMode::Dead || mode == ScreenMode::Escaped) {
+                    if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) {
+                        startNewRun();
+                    } else if (sc == SDL_SCANCODE_ESCAPE) {
+                        mode = ScreenMode::Title;
+                        menuIndex = 0;
+                        menuPage = MenuPage::Main;
+                    }
                 } else if (mode == ScreenMode::Playing) {
-                    if (sc == SDL_SCANCODE_TAB) {
+                    if (sc == SDL_SCANCODE_ESCAPE) {
+                        if (showGuide) {
+                            showGuide = false;
+                        } else {
+                            mode = ScreenMode::Paused;
+                            menuPage = MenuPage::Main;
+                            menuIndex = 0;
+                            SDL_SetWindowRelativeMouseMode(window, false);
+                        }
+                    } else if (sc == SDL_SCANCODE_TAB) {
                         showMap = !showMap;
                     } else if (sc == SDL_SCANCODE_H) {
                         showGuide = !showGuide;
@@ -176,18 +248,18 @@ int main(int /*argc*/, char** /*argv*/) {
             }
             if (activeMsg.timer > 0.0f) activeMsg.timer = std::max(0.0f, activeMsg.timer - dt);
         } else {
-            player.angle += 0.14f * dt;
+            if (mode == ScreenMode::Title) player.angle += 0.14f * dt;
             audio.updateContinuous(player.biomeBlend, 85.0f, 37.0f, 20.0f);
         }
 
-        // 1. Render sculpted 3D/2.5D cave world into FBO
+        // 1. Render sculpted 3D/2.5D cave world into fixed 960x540 FBO
         postShader.bindWorldFBO();
         worldRenderer.renderWorld(SanityShader::FBO_W, SanityShader::FBO_H, elapsed, player, map, entities);
 
-        // 2. Render crisp HUD overlay (unaffected by sanity shader distortion)
-        hud.render(mode, player, map, activeMsg, showMap, showGuide);
+        // 2. Render crisp 640x360 HUD & Menu overlay
+        hud.render(mode, menuPage, menuIndex, elapsed, player, map, activeMsg, showMap, showGuide);
 
-        // 3. Apply sanity/frost/heat/underwater post-process to world + composite crisp HUD
+        // 3. Apply post-process to world + composite crisp HUD onto fullscreen display
         int winW = cfg::WINDOW_W, winH = cfg::WINDOW_H;
         SDL_GetWindowSizeInPixels(window, &winW, &winH);
         postShader.present(winW, winH, elapsed, player, hud.pixels.data());

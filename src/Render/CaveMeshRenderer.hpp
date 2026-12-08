@@ -343,7 +343,7 @@ public:
     // Rebuilds the sculpted organic cave mesh + sunken water plane whenever map changes
     void buildMesh(const WorldMap& map) {
         std::vector<CaveVertex> verts;
-        verts.reserve(160000);
+        verts.reserve(360000);
         std::vector<float> waterPos;
         waterPos.reserve(12000);
 

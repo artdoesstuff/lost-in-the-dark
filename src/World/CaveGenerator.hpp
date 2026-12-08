@@ -4,6 +4,7 @@
 #include <array>
 #include <vector>
 #include <random>
+#include <queue>
 #include <cmath>
 #include <algorithm>
 
@@ -12,7 +13,7 @@ namespace litd {
 struct WorldMap {
     static constexpr int W = cfg::MAP_W;
     static constexpr int H = cfg::MAP_H;
-    static constexpr float WATER_LEVEL = -0.52f; // Water surface sits in the sunken lower-Y basin
+    static constexpr float WATER_LEVEL = -0.52f;
 
     std::array<TileType,     W * H> tiles{};
     std::array<Biome,        W * H> biomes{};
@@ -26,8 +27,9 @@ struct WorldMap {
     std::vector<ChalkMark>   chalkMarks;
     std::vector<Vec2>        ventLights;
     std::vector<Vec2>        geodeLights;
-    Vec2                     spawnPos{7.5f, 7.5f};
-    Vec2                     exitPos{49.5f, 48.5f};
+    Vec2                     spawnPos{10.5f, 10.5f};
+    Vec2                     exitPos{74.5f, 74.5f};
+    uint32_t                 mapSeed   = 0;
     bool                     meshDirty = true;
 
     bool inBounds(int x, int y) const { return x >= 0 && x < W && y >= 0 && y < H; }
@@ -53,7 +55,6 @@ struct WorldMap {
         if (inBounds(x, y)) biomes[y * W + x] = b;
     }
 
-    // Bilinearly sampled smooth biome weights at any world (x, z)
     BiomeWeights sampleBiomeWeights(float wx, float wz) const {
         float fx = std::clamp(wx - 0.5f, 0.0f, static_cast<float>(W - 1));
         float fz = std::clamp(wz - 0.5f, 0.0f, static_cast<float>(H - 1));
@@ -81,7 +82,6 @@ struct WorldMap {
         return out;
     }
 
-    // Smoothly interpolated floor elevation Y at any world (x, z)
     float sampleFloorY(float wx, float wz) const {
         float fx = std::clamp(wx - 0.5f, 0.0f, static_cast<float>(W - 1));
         float fz = std::clamp(wz - 0.5f, 0.0f, static_cast<float>(H - 1));
@@ -129,7 +129,6 @@ struct WorldMap {
         return true;
     }
 
-    // Smoothly blended ambient temperature across biome transitions
     float ambientTempAt(float wx, float wz) const {
         static constexpr float temps[5] = {36.3f, 36.8f, 35.8f, 32.0f, 41.2f};
         BiomeWeights bw = sampleBiomeWeights(wx, wz);
@@ -154,9 +153,12 @@ struct WorldMap {
 
 class CaveGenerator {
 public:
-    static void generate(WorldMap& map, std::vector<Entity>& entities, uint32_t seed = 0) {
-        if (seed == 0) seed = std::random_device{}();
-        std::mt19937 rng(seed);
+    // Generates a random 84x84 cave from mapSeed (0 = random seed).
+    // Entity positions ALWAYS use a fresh random_device seed, even if mapSeed is reused!
+    static void generate(WorldMap& map, std::vector<Entity>& entities, uint32_t mapSeed = 0) {
+        if (mapSeed == 0) mapSeed = std::random_device{}();
+        map.mapSeed = mapSeed;
+        std::mt19937 rng(mapSeed);
 
         map.tiles.fill(TileType::RockWall);
         map.biomes.fill(Biome::Limestone);
@@ -168,28 +170,48 @@ public:
         map.geodeLights.clear();
         entities.clear();
 
-        // 1. Assign macro biome zones with organic boundaries
+        auto randInt = [&](int lo, int hi) {
+            return std::uniform_int_distribution<int>(lo, hi)(rng);
+        };
+        auto randF = [&](float lo, float hi) {
+            return std::uniform_real_distribution<float>(lo, hi)(rng);
+        };
+
+        // 1. Randomize the 5 Biome Voronoi seeds across the 84x84 cavern
+        //    Order: Limestone (0), MineShaft (1), Geode (2), Flooded (3), Geothermal (4)
+        std::array<Vec2, 5> biomeCenters{};
+        std::array<int, 4> perm = {1, 2, 3, 4};
+        std::shuffle(perm.begin(), perm.end(), rng);
+
+        // Limestone spawn zone always in a corner-ish pocket, other 4 biomes distributed randomly
+        biomeCenters[0] = {randF(11.0f, 18.0f), randF(11.0f, 18.0f)};
+        const Vec2 slots[4] = {
+            {randF(58.0f, 70.0f), randF(14.0f, 24.0f)},
+            {randF(36.0f, 48.0f), randF(36.0f, 48.0f)},
+            {randF(14.0f, 26.0f), randF(56.0f, 68.0f)},
+            {randF(56.0f, 68.0f), randF(56.0f, 68.0f)},
+        };
+        for (int i = 0; i < 4; ++i) biomeCenters[perm[i]] = slots[i];
+
+        float p1 = randF(0.14f, 0.24f);
+        float p2 = randF(0.14f, 0.24f);
         for (int y = 0; y < WorldMap::H; ++y) {
             for (int x = 0; x < WorldMap::W; ++x) {
-                float dxC = (x - 28.0f) / 11.5f;
-                float dyC = (y - 28.0f) / 11.5f;
-                float wobble = std::sin(x * 0.22f) * 2.2f + std::cos(y * 0.22f) * 2.2f;
-                Biome b = Biome::Limestone;
-                if (dxC * dxC + dyC * dyC < 1.0f + wobble * 0.045f) {
-                    b = Biome::Geode;
-                } else if (x >= 28 && y < 28) {
-                    b = Biome::MineShaft;
-                } else if (x < 28 && y >= 28) {
-                    b = Biome::Flooded;
-                } else if (x >= 28 && y >= 28) {
-                    b = Biome::Geothermal;
+                float wx = static_cast<float>(x) + std::sin(y * p1) * 3.5f;
+                float wy = static_cast<float>(y) + std::cos(x * p2) * 3.5f;
+                int best = 0;
+                float bestD = 1e9f;
+                for (int i = 0; i < 5; ++i) {
+                    float dx = wx - biomeCenters[i].x;
+                    float dy = wy - biomeCenters[i].y;
+                    float d = dx * dx + dy * dy;
+                    if (d < bestD) { bestD = d; best = i; }
                 }
-                map.setBiome(x, y, b);
+                map.setBiome(x, y, static_cast<Biome>(best));
             }
         }
 
-        // 2. Compute smooth Gaussian-like blended biome weights (radius 4)
-        //    so transitions between every biome are gradual rather than instant!
+        // 2. Smooth Gaussian biome weights + continuous Y-elevation (sunken Flooded water caves)
         for (int y = 0; y < WorldMap::H; ++y) {
             for (int x = 0; x < WorldMap::W; ++x) {
                 BiomeWeights bw{};
@@ -200,7 +222,7 @@ public:
                         int nx = std::clamp(x + dx, 0, WorldMap::W - 1);
                         int ny = std::clamp(y + dy, 0, WorldMap::H - 1);
                         float dist2 = static_cast<float>(dx * dx + dy * dy);
-                        float weight = std::exp(-dist2 / 6.5f);
+                        float weight = std::exp(-dist2 / 6.8f);
                         bw.w[static_cast<int>(map.biomeAt(nx, ny))] += weight;
                         total += weight;
                     }
@@ -208,20 +230,16 @@ public:
                 for (float& v : bw.w) v /= total;
                 map.smoothBiomes[y * WorldMap::W + x] = bw;
 
-                // Continuous floor elevation Y & ceiling height driven by smooth biome weights:
-                // Flooded water caves sink down to Y = -1.25 (below water surface at -0.52),
-                // creating natural descending slopes into the submerged tunnels!
                 static constexpr float baseFloor[5] = { 0.00f,  0.10f, -0.15f, -1.25f, -0.35f };
-                static constexpr float baseCeil[5]  = { 2.75f,  2.45f,  3.55f,  2.15f,  3.25f };
+                static constexpr float baseCeil[5]  = { 2.80f,  2.50f,  3.60f,  2.20f,  3.30f };
                 float fy = 0.0f, cy = 0.0f;
                 for (int i = 0; i < 5; ++i) {
                     fy += bw.w[i] * baseFloor[i];
                     cy += bw.w[i] * baseCeil[i];
                 }
-                // Subtle natural rock undulation (flattened in MineShafts)
                 float organic = 1.0f - bw.w[static_cast<int>(Biome::MineShaft)];
-                fy += (std::sin(x * 0.45f) * std::cos(y * 0.41f)) * 0.14f * organic;
-                cy += (std::cos(x * 0.37f + y * 0.29f)) * 0.22f * organic;
+                fy += (std::sin(x * 0.43f) * std::cos(y * 0.39f)) * 0.14f * organic;
+                cy += (std::cos(x * 0.35f + y * 0.31f)) * 0.22f * organic;
 
                 map.floorY[y * WorldMap::W + x] = fy;
                 map.ceilY[y * WorldMap::W + x]  = cy;
@@ -231,7 +249,7 @@ public:
         auto carveCircle = [&](int cx, int cy, int r) {
             for (int y = cy - r; y <= cy + r; ++y) {
                 for (int x = cx - r; x <= cx + r; ++x) {
-                    if (x <= 1 || y <= 1 || x >= WorldMap::W - 2 || y >= WorldMap::H - 2) continue;
+                    if (x <= 2 || y <= 2 || x >= WorldMap::W - 3 || y >= WorldMap::H - 3) continue;
                     if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r)
                         map.setTile(x, y, TileType::Floor);
                 }
@@ -247,13 +265,13 @@ public:
         auto carveWindingTunnel = [&](int x0, int y0, int x1, int y1, int width) {
             int cx = x0, cy = y0;
             int guard = 0;
-            while ((cx != x1 || cy != y1) && guard++ < 600) {
+            while ((cx != x1 || cy != y1) && guard++ < 900) {
                 carveCircle(cx, cy, width);
                 int dx = x1 - cx;
                 int dy = y1 - cy;
-                if (std::uniform_int_distribution<int>(0, 3)(rng) == 0) {
-                    cx += std::uniform_int_distribution<int>(-1, 1)(rng);
-                    cy += std::uniform_int_distribution<int>(-1, 1)(rng);
+                if (randInt(0, 3) == 0) {
+                    cx += randInt(-1, 1);
+                    cy += randInt(-1, 1);
                 } else if (std::abs(dx) > std::abs(dy)) {
                     cx += (dx > 0 ? 1 : -1);
                 } else {
@@ -265,56 +283,109 @@ public:
             carveCircle(x1, y1, width);
         };
 
-        // 3. Carve main chambers in every biome
-        carveCircle(7, 7, 3);
-        carveCircle(16, 12, 3);
-        carveCircle(28, 28, 4);
-        carveCircle(12, 42, 4);
-        carveCircle(18, 34, 3);
-        carveCircle(42, 43, 4);
-        carveCircle(48, 48, 3);
+        // 3. Carve randomized chambers in each biome + intermediate waypoint pockets
+        struct Chamber { int x, y; Biome b; };
+        std::vector<Chamber> chambers;
 
-        // Straight abandoned mine shafts + side storage rooms (NE quadrant)
-        carveRect(31, 9, 49, 11);
-        carveRect(38, 6, 40, 23);
-        carveRect(46, 11, 48, 25);
-        carveRect(32, 4, 36, 7);
-        map.setTile(34, 8, TileType::MineDoor);
-        carveRect(42, 4, 47, 7);
-        map.setTile(44, 8, TileType::MineDoor);
-        carveRect(32, 14, 36, 19);
-        map.setTile(37, 16, TileType::MineDoor);
-
-        // Connect all biomes with winding organic tunnels
-        carveWindingTunnel(7, 7, 16, 12, 1);
-        carveWindingTunnel(16, 12, 28, 28, 1);
-        carveWindingTunnel(16, 12, 31, 10, 1);
-        carveWindingTunnel(28, 28, 39, 22, 1);
-        carveWindingTunnel(28, 28, 18, 34, 1);
-        carveWindingTunnel(18, 34, 12, 42, 1);
-        carveWindingTunnel(12, 42, 42, 43, 1);
-        carveWindingTunnel(28, 28, 42, 43, 1);
-        carveWindingTunnel(47, 24, 42, 43, 1);
-        carveWindingTunnel(42, 43, 48, 48, 1);
-
-        // 4. Carve 3 secret alcoves sealed by CrackedWall
-        auto addSecret = [&](int wallX, int wallY, int rx, int ry, ItemType reward, int noteIdx) {
-            carveRect(rx - 1, ry - 1, rx + 1, ry + 1);
-            map.setTile(wallX, wallY, TileType::CrackedWall);
-            map.items.push_back({{rx + 0.5f, ry + 0.5f}, reward, false, -1});
-            if (noteIdx >= 0)
-                map.items.push_back({{rx + 0.2f, ry + 0.8f}, ItemType::Note, false, noteIdx});
+        auto addChamber = [&](int cx, int cy, int r, Biome b) {
+            cx = std::clamp(cx, 5, WorldMap::W - 6);
+            cy = std::clamp(cy, 5, WorldMap::H - 6);
+            carveCircle(cx, cy, r);
+            chambers.push_back({cx, cy, b});
         };
-        carveRect(14, 15, 16, 17);
-        addSecret(15, 18, 15, 20, ItemType::Pills, 4);
 
-        carveRect(27, 22, 29, 24);
-        addSecret(28, 21, 28, 19, ItemType::Battery, 6);
+        // Spawn pocket in Limestone
+        int sx = static_cast<int>(biomeCenters[0].x);
+        int sy = static_cast<int>(biomeCenters[0].y);
+        addChamber(sx, sy, 3, Biome::Limestone);
+        map.spawnPos = {sx + 0.5f, sy + 0.5f};
 
-        carveRect(10, 45, 12, 47);
-        addSecret(11, 48, 11, 50, ItemType::Flare, 3);
+        // 2-3 randomized chambers per biome
+        for (int b = 0; b < 5; ++b) {
+            int count = (b == 0) ? 2 : 3;
+            for (int k = 0; k < count; ++k) {
+                int cx = static_cast<int>(biomeCenters[b].x) + randInt(-11, 11);
+                int cy = static_cast<int>(biomeCenters[b].y) + randInt(-11, 11);
+                addChamber(cx, cy, randInt(3, 4), static_cast<Biome>(b));
+            }
+        }
 
-        // 5. Paint solid walls to match their biome
+        // Straight abandoned mine corridors & gated storage rooms around MineShaft center
+        int mx = std::clamp(static_cast<int>(biomeCenters[1].x), 12, WorldMap::W - 14);
+        int my = std::clamp(static_cast<int>(biomeCenters[1].y), 12, WorldMap::H - 14);
+        carveRect(mx - 8, my - 1, mx + 8, my + 1);
+        carveRect(mx - 1, my - 8, mx + 1, my + 8);
+        // 2 Abandoned storage rooms with MineDoors
+        carveRect(mx - 7, my - 6, mx - 3, my - 3);
+        map.setTile(mx - 5, my - 2, TileType::MineDoor);
+        carveRect(mx + 3, my + 3, mx + 7, my + 6);
+        map.setTile(mx + 5, my + 2, TileType::MineDoor);
+        chambers.push_back({mx, my, Biome::MineShaft});
+
+        // 4. Connect all chambers via spanning chain + random loop tunnels + dead-end branches
+        for (size_t i = 0; i + 1 < chambers.size(); ++i) {
+            carveWindingTunnel(chambers[i].x, chambers[i].y,
+                               chambers[i + 1].x, chambers[i + 1].y, 1);
+        }
+        // Extra cross-connections so the cavern has creepy loops & flanking routes
+        for (int i = 0; i < 6; ++i) {
+            int a = randInt(0, static_cast<int>(chambers.size()) - 1);
+            int b = randInt(0, static_cast<int>(chambers.size()) - 1);
+            if (a != b)
+                carveWindingTunnel(chambers[a].x, chambers[a].y, chambers[b].x, chambers[b].y, 1);
+        }
+        // Dead-end side branches for disorientation
+        for (int i = 0; i < 6; ++i) {
+            const auto& c = chambers[randInt(0, static_cast<int>(chambers.size()) - 1)];
+            int tx = std::clamp(c.x + randInt(-10, 10), 4, WorldMap::W - 5);
+            int ty = std::clamp(c.y + randInt(-10, 10), 4, WorldMap::H - 5);
+            carveWindingTunnel(c.x, c.y, tx, ty, 1);
+        }
+
+        // 5. Place Exit Lift in the farthest Geothermal chamber from spawn
+        Chamber exitCham = chambers.back();
+        float bestExitD = -1.0f;
+        for (const auto& c : chambers) {
+            if (c.b == Biome::Geothermal) {
+                float d = (Vec2{static_cast<float>(c.x), static_cast<float>(c.y)} - map.spawnPos).lengthSq();
+                if (d > bestExitD) { bestExitD = d; exitCham = c; }
+            }
+        }
+        carveCircle(exitCham.x, exitCham.y, 3);
+        int exWallX = std::clamp(exitCham.x + 2, 3, WorldMap::W - 3);
+        map.setTile(exWallX, exitCham.y, TileType::ExitLadder);
+        map.setTile(exWallX - 1, exitCham.y, TileType::Floor);
+        map.exitPos = {exWallX - 0.5f, exitCham.y + 0.5f};
+
+        // 6. Carve 4 randomized secret alcoves sealed by CrackedWall
+        std::vector<Vec2> floorTiles;
+        for (int y = 4; y < WorldMap::H - 4; ++y)
+            for (int x = 4; x < WorldMap::W - 4; ++x)
+                if (map.tileAt(x, y) == TileType::Floor)
+                    floorTiles.push_back({x + 0.5f, y + 0.5f});
+
+        int secretsPlaced = 0;
+        for (int tries = 0; tries < 250 && secretsPlaced < 4; ++tries) {
+            int wx = randInt(5, WorldMap::W - 6);
+            int wy = randInt(5, WorldMap::H - 6);
+            if (!isSolidTile(map.tileAt(wx, wy))) continue;
+            // Needs floor on north and solid on south (or vice versa) to carve a 3x3 alcove
+            if (map.tileAt(wx, wy - 1) == TileType::Floor &&
+                isSolidTile(map.tileAt(wx, wy + 1)) &&
+                isSolidTile(map.tileAt(wx, wy + 2)) &&
+                isSolidTile(map.tileAt(wx - 1, wy + 2)) &&
+                isSolidTile(map.tileAt(wx + 1, wy + 2))) {
+                carveRect(wx - 1, wy + 1, wx + 1, wy + 3);
+                map.setTile(wx, wy, TileType::CrackedWall);
+                ItemType rew = (secretsPlaced % 3 == 0) ? ItemType::Pills
+                             : ((secretsPlaced % 3 == 1) ? ItemType::Battery : ItemType::Flare);
+                map.items.push_back({{wx + 0.5f, wy + 2.5f}, rew, false, -1});
+                map.items.push_back({{wx + 0.2f, wy + 2.2f}, ItemType::Note, false, (secretsPlaced + 3) % 7});
+                secretsPlaced++;
+            }
+        }
+
+        // 7. Paint remaining solid walls to match their local biome
         for (int y = 0; y < WorldMap::H; ++y) {
             for (int x = 0; x < WorldMap::W; ++x) {
                 if (map.tileAt(x, y) != TileType::RockWall) continue;
@@ -328,11 +399,7 @@ public:
             }
         }
 
-        map.setTile(50, 48, TileType::ExitLadder);
-        map.spawnPos = {7.5f, 7.5f};
-        map.exitPos  = {49.5f, 48.5f};
-
-        // 6. Register ambient biome point lights
+        // 8. Register ambient biome point lights
         for (int y = 2; y < WorldMap::H - 2; y += 3) {
             for (int x = 2; x < WorldMap::W - 2; x += 3) {
                 if (map.tileAt(x, y) != TileType::Floor) continue;
@@ -343,40 +410,89 @@ public:
             }
         }
 
-        // 7. Objective Fuses & Survival Items
-        map.items.push_back({{44.5f, 5.5f},  ItemType::Fuse, false, -1});
-        map.items.push_back({{12.5f, 42.5f}, ItemType::Fuse, false, -1});
-        map.items.push_back({{42.5f, 43.5f}, ItemType::Fuse, false, -1});
-
-        map.items.push_back({{8.5f,  7.5f},  ItemType::Note,    false, 0});
-        map.items.push_back({{16.5f, 12.5f}, ItemType::Battery, false, -1});
-        map.items.push_back({{15.5f, 11.5f}, ItemType::Note,    false, 1});
-        map.items.push_back({{34.5f, 5.5f},  ItemType::Battery, false, -1});
-        map.items.push_back({{35.5f, 6.5f},  ItemType::Note,    false, 2});
-        map.items.push_back({{34.5f, 16.5f}, ItemType::Pills,   false, -1});
-        map.items.push_back({{33.5f, 17.5f}, ItemType::Flare,   false, -1});
-        map.items.push_back({{28.5f, 28.5f}, ItemType::Flare,   false, -1});
-        map.items.push_back({{27.5f, 29.5f}, ItemType::Battery, false, -1});
-        map.items.push_back({{18.5f, 34.5f}, ItemType::Flare,   false, -1});
-        map.items.push_back({{41.5f, 42.5f}, ItemType::Note,    false, 5});
-        map.items.push_back({{43.5f, 44.5f}, ItemType::Pills,   false, -1});
-
-        // 8. Entities
-        auto addEnt = [&](EntityType type, float x, float y) {
-            Entity e;
-            e.type    = type;
-            e.pos     = {x, y};
-            e.homePos = {x, y};
-            entities.push_back(e);
+        // 9. Place 3 Fuses (one each in Mine, Flooded, Geode/Geothermal) + survival pickups & lore
+        auto pickFloorInBiome = [&](Biome target, float minDistFromSpawn) -> Vec2 {
+            std::vector<Vec2> candidates;
+            for (int y = 3; y < WorldMap::H - 3; ++y) {
+                for (int x = 3; x < WorldMap::W - 3; ++x) {
+                    if (map.tileAt(x, y) != TileType::Floor) continue;
+                    Vec2 p{x + 0.5f, y + 0.5f};
+                    if ((p - map.spawnPos).length() < minDistFromSpawn) continue;
+                    if (map.biomeAt(x, y) == target) candidates.push_back(p);
+                }
+            }
+            if (candidates.empty()) {
+                for (const auto& c : chambers)
+                    if (c.b == target) return {c.x + 0.5f, c.y + 0.5f};
+                return map.exitPos;
+            }
+            return candidates[randInt(0, static_cast<int>(candidates.size()) - 1)];
         };
-        addEnt(EntityType::StillHunter, 20.5f, 16.5f);
-        addEnt(EntityType::BlinkFeeder, 28.5f, 26.5f);
-        addEnt(EntityType::TorchHater,  39.5f, 11.5f);
-        addEnt(EntityType::Mimic,       46.5f, 18.5f);
-        addEnt(EntityType::FrostWeep,   13.5f, 40.5f);
-        addEnt(EntityType::VentLurker,  42.5f, 40.5f);
+
+        // Mine fuse inside one of the mine rooms or mine sector
+        map.items.push_back({{static_cast<float>(mx - 5) + 0.5f, static_cast<float>(my - 4) + 0.5f}, ItemType::Fuse, false, -1});
+        map.items.push_back({pickFloorInBiome(Biome::Flooded, 16.0f),    ItemType::Fuse, false, -1});
+        map.items.push_back({pickFloorInBiome(Biome::Geothermal, 16.0f), ItemType::Fuse, false, -1});
+
+        // Starter note right near spawn
+        map.items.push_back({map.spawnPos + Vec2{1.0f, 0.0f}, ItemType::Note, false, 0});
+
+        // Scatter batteries, flares, pills, and notes across the 84x84 map
+        for (int i = 0; i < 7; ++i) {
+            Biome b = static_cast<Biome>(i % 5);
+            map.items.push_back({pickFloorInBiome(b, 6.0f), ItemType::Battery, false, -1});
+            map.items.push_back({pickFloorInBiome(b, 6.0f), ItemType::Flare,   false, -1});
+        }
+        for (int i = 0; i < 4; ++i)
+            map.items.push_back({pickFloorInBiome(static_cast<Biome>((i + 1) % 5), 10.0f), ItemType::Pills, false, -1});
+        for (int n = 1; n < 7; ++n)
+            map.items.push_back({pickFloorInBiome(static_cast<Biome>(n % 5), 8.0f), ItemType::Note, false, n});
+
+        // 10. Spawn entities using a FRESH non-deterministic RNG (always different even on same mapSeed!)
+        spawnEntitiesRandomly(map, entities);
 
         map.meshDirty = true;
+    }
+
+    static void spawnEntitiesRandomly(const WorldMap& map, std::vector<Entity>& entities) {
+        entities.clear();
+        std::mt19937 entRng(std::random_device{}());
+
+        auto pickEntityPos = [&](Biome preferred, float minDistFromSpawn) -> Vec2 {
+            std::vector<Vec2> pref;
+            std::vector<Vec2> fallback;
+            for (int y = 3; y < WorldMap::H - 3; ++y) {
+                for (int x = 3; x < WorldMap::W - 3; ++x) {
+                    if (map.tileAt(x, y) != TileType::Floor) continue;
+                    Vec2 p{x + 0.5f, y + 0.5f};
+                    if ((p - map.spawnPos).length() < minDistFromSpawn) continue;
+                    fallback.push_back(p);
+                    if (map.biomeAt(x, y) == preferred) pref.push_back(p);
+                }
+            }
+            const auto& pool = !pref.empty() ? pref : fallback;
+            if (pool.empty()) return map.exitPos;
+            return pool[std::uniform_int_distribution<size_t>(0, pool.size() - 1)(entRng)];
+        };
+
+        auto addEnt = [&](EntityType type, Biome preferred, float minDist) {
+            Entity e;
+            e.type    = type;
+            e.pos     = pickEntityPos(preferred, minDist);
+            e.homePos = e.pos;
+            e.stateTimer = std::uniform_real_distribution<float>(0.0f, 10.0f)(entRng);
+            entities.push_back(e);
+        };
+
+        // 8 active entities patrolling the bigger 84x84 cavern
+        addEnt(EntityType::StillHunter, Biome::Limestone,  13.0f);
+        addEnt(EntityType::StillHunter, Biome::MineShaft,  18.0f);
+        addEnt(EntityType::BlinkFeeder, Biome::Geode,      15.0f);
+        addEnt(EntityType::TorchHater,  Biome::MineShaft,  15.0f);
+        addEnt(EntityType::Mimic,       Biome::Geode,      16.0f);
+        addEnt(EntityType::FrostWeep,   Biome::Flooded,    16.0f);
+        addEnt(EntityType::FrostWeep,   Biome::Flooded,    22.0f);
+        addEnt(EntityType::VentLurker,  Biome::Geothermal, 18.0f);
     }
 };
 

@@ -2,23 +2,23 @@
 
 namespace litd::cfg {
 
-// Internal 2.5D raycaster resolution (upscaled cleanly through GLSL sanity shader)
+// Internal HUD & FBO resolution (upscaled cleanly to fullscreen via OpenGL)
 constexpr int   RENDER_W   = 640;
 constexpr int   RENDER_H   = 360;
 constexpr int   WINDOW_W   = 1280;
 constexpr int   WINDOW_H   = 720;
 
-// Map dimensions
-constexpr int   MAP_W      = 56;
-constexpr int   MAP_H      = 56;
+// Bigger 84x84 procedural map
+constexpr int   MAP_W      = 84;
+constexpr int   MAP_H      = 84;
 constexpr int   TEX_SIZE   = 64;
 
 // Camera / movement
 constexpr float FOV           = 1.15f;     // ~66 degrees
-constexpr float WALK_SPEED    = 2.65f;
-constexpr float SPRINT_SPEED  = 4.15f;
-constexpr float CROUCH_SPEED  = 1.45f;
-constexpr float WATER_MULT    = 0.62f;
+constexpr float WALK_SPEED    = 2.75f;
+constexpr float SPRINT_SPEED  = 4.25f;
+constexpr float CROUCH_SPEED  = 1.50f;
+constexpr float WATER_MULT    = 0.64f;
 constexpr float PLAYER_RADIUS = 0.24f;
 constexpr float MOUSE_SENS    = 0.0024f;
 constexpr float TURN_KEY_SPD  = 2.1f;
