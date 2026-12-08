@@ -30,7 +30,7 @@ public:
     // Entity sprites indexed by EntityType (0..6)
     std::array<Texture, 7> entityTex{};
     // Item sprites indexed by ItemType (0..4)
-    std::array<Texture, 5> itemTex{};
+    std::array<Texture, 6> itemTex{};
     // Active lit flare sprite
     Texture flareLitTex{};
 
@@ -57,6 +57,7 @@ public:
         genItemPills(itemTex[static_cast<int>(ItemType::Pills)]);
         genItemNote(itemTex[static_cast<int>(ItemType::Note)]);
         genItemFuse(itemTex[static_cast<int>(ItemType::Fuse)]);
+        genItemMedkit(itemTex[static_cast<int>(ItemType::Medkit)]);
         genLitFlare(flareLitTex);
     }
 
@@ -415,6 +416,20 @@ private:
                 bool cap = (y < 28 || y >= 46);
                 t.px[y * S + x] = cap ? Color{195, 175, 95, 255} : Color{70, 215, 185, 255};
             }
+    }
+
+    void genItemMedkit(Texture& t) {
+        clearTransparent(t);
+        for (int y = 24; y < 50; ++y)
+            for (int x = 18; x < 46; ++x)
+                t.px[y * S + x] = {225, 228, 232, 255};
+        // Red medical cross
+        for (int y = 29; y < 45; ++y)
+            for (int x = 29; x < 35; ++x)
+                t.px[y * S + x] = {205, 36, 38, 255};
+        for (int y = 34; y < 40; ++y)
+            for (int x = 24; x < 40; ++x)
+                t.px[y * S + x] = {205, 36, 38, 255};
     }
 
     void genLitFlare(Texture& t) {

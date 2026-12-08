@@ -68,14 +68,26 @@ public:
 
         p.speed = moving ? baseSpd : 0.0f;
 
-        // Smooth 3D eye height follows the terrain Y elevation (drops when descending into water caves!)
+        // Smooth 3D eye height & swimming breaststroke / walking bob
         float bob = 0.0f;
-        if (moving) {
+        float targetRoll = 0.0f;
+        if (p.inWater) {
+            float swimRate = moving ? (p.sprinting ? 5.2f : 3.6f) : 1.8f;
+            p.bobPhase += swimRate * dt;
+            bob = std::sin(p.bobPhase) * (moving ? 0.085f : 0.032f);
+            targetRoll = moving ? std::cos(p.bobPhase * 0.5f) * 0.048f : std::sin(p.bobPhase) * 0.015f;
+        } else if (moving) {
             float bobRate = p.sprinting ? 11.5f : (p.crouching ? 5.5f : 7.8f);
             p.bobPhase += bobRate * dt;
             bob = std::sin(p.bobPhase) * (p.sprinting ? 0.065f : 0.038f);
         }
-        float targetEyeY = map.sampleFloorY(p.pos.x, p.pos.y) + (p.crouching ? 0.72f : 1.18f) + bob;
+        p.swimRoll += (targetRoll - p.swimRoll) * std::min(1.0f, 6.0f * dt);
+
+        float targetEyeY = floorH + (p.crouching ? 0.72f : 1.18f) + bob;
+        if (p.inWater) {
+            float swimSurface = std::max(floorH + 0.90f, WorldMap::WATER_LEVEL + 0.28f);
+            targetEyeY = targetEyeY * (1.0f - p.waterDepth) + (swimSurface + bob) * p.waterDepth;
+        }
         p.eyeY += (targetEyeY - p.eyeY) * std::min(1.0f, 10.0f * dt);
 
         // Mark tile visited
@@ -95,11 +107,11 @@ public:
         if (moving) {
             p.stepTimer -= dt * (p.sprinting ? 1.45f : (p.crouching ? 0.65f : 1.0f));
             if (p.stepTimer <= 0.0f) {
-                p.stepTimer = 0.52f;
+                p.stepTimer = p.inWater ? 0.72f : 0.52f;
                 SfxId stepSfx = p.inWater ? SfxId::StepWater
                               : (p.currentBiome == Biome::MineShaft ? SfxId::StepWood : SfxId::StepStone);
-                float vol = p.crouching ? 0.25f : (p.sprinting ? 0.85f : 0.50f);
-                audio.playOneShot(stepSfx, vol, (std::sin(p.bobPhase) > 0 ? 0.25f : -0.25f));
+                float vol = p.inWater ? 0.65f : (p.crouching ? 0.25f : (p.sprinting ? 0.85f : 0.50f));
+                audio.playOneShot(stepSfx, vol, (std::sin(p.bobPhase) > 0 ? 0.30f : -0.30f));
             }
         }
 
@@ -203,6 +215,11 @@ public:
                         audio.playOneShot(SfxId::CrystalChime, 0.55f);
                         pushMsg("Found Calming Pills. [Q] to steady your mind.", 2.8f);
                         break;
+                    case ItemType::Medkit:
+                        p.medkits++;
+                        audio.playOneShot(SfxId::CrystalChime, 0.7f);
+                        pushMsg("Found a Medkit! Press [V] to heal wounds.", 3.2f);
+                        break;
                     case ItemType::Fuse:
                         p.fuses++;
                         audio.playOneShot(SfxId::CrystalChime, 0.85f);
@@ -255,7 +272,9 @@ public:
                     p.flares--;
                     Vec2 drop = p.pos + Vec2{std::cos(p.angle), std::sin(p.angle)} * 0.85f;
                     if (!map.isWalkable(drop.x, drop.y, 0.1f)) drop = p.pos;
-                    float fy = std::max(map.sampleFloorY(drop.x, drop.y), WorldMap::WATER_LEVEL - 0.05f);
+                    float fy = map.isWaterAt(drop.x, drop.y)
+                             ? (WorldMap::WATER_LEVEL - 0.04f)
+                             : map.sampleFloorY(drop.x, drop.y);
                     map.flares.push_back({drop, fy, 30.0f, 30.0f});
                     audio.playOneShot(SfxId::FlareIgnite, 0.85f);
                     pushMsg("Flare lit. Warmth & light radiate outward.", 2.5f);
@@ -272,6 +291,19 @@ public:
                     pushMsg("Swallowed calming pills. The walls stop breathing.", 3.0f);
                 } else {
                     pushMsg("No calming pills left.", 2.0f);
+                }
+                break;
+
+            case SDL_SCANCODE_V:
+                if (p.medkits > 0 && p.hp < 99.0f) {
+                    p.medkits--;
+                    p.hp = std::min(100.0f, p.hp + 55.0f);
+                    audio.playOneShot(SfxId::CrystalChime, 0.7f);
+                    pushMsg("Patched wounds with Medkit (+55 HP).", 2.8f);
+                } else if (p.medkits == 0) {
+                    pushMsg("No medkits left.", 2.0f);
+                } else {
+                    pushMsg("Health is already full.", 2.0f);
                 }
                 break;
 

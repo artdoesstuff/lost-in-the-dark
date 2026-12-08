@@ -342,7 +342,7 @@ public:
         gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(SpriteVertex), reinterpret_cast<void*>(3 * sizeof(float)));
 
         for (int i = 0; i < 7; ++i) entityGLTex_[i] = uploadTexture(assets.entityTex[i]);
-        for (int i = 0; i < 5; ++i) itemGLTex_[i]   = uploadTexture(assets.itemTex[i]);
+        for (int i = 0; i < 6; ++i) itemGLTex_[i]   = uploadTexture(assets.itemTex[i]);
         flareGLTex_ = uploadTexture(assets.flareLitTex);
 
         return true;
@@ -450,10 +450,15 @@ public:
                     }
                 }
 
-                // Water plane in sunken Flooded tiles (and not AbyssalChasm dry sinkhole)
-                float fCenter = map.sampleFloorY(x + 0.5f, z + 0.5f);
+                // Natural water table: appears anywhere floor dips below WATER_LEVEL so edges always meet rock slopes
+                float fMin = std::min({
+                    map.sampleFloorY(static_cast<float>(x), static_cast<float>(z)),
+                    map.sampleFloorY(x + 1.0f, static_cast<float>(z)),
+                    map.sampleFloorY(static_cast<float>(x), z + 1.0f),
+                    map.sampleFloorY(x + 1.0f, z + 1.0f)
+                });
                 BiomeWeights bw = map.sampleBiomeWeights(x + 0.5f, z + 0.5f);
-                if (bw.w[static_cast<int>(Biome::Flooded)] > 0.35f && fCenter < WorldMap::WATER_LEVEL + 0.15f) {
+                if (fMin < WorldMap::WATER_LEVEL + 0.05f) {
                     float wy = WorldMap::WATER_LEVEL;
                     float x0 = static_cast<float>(x), x1 = x + 1.0f;
                     float z0 = static_cast<float>(z), z1 = z + 1.0f;
@@ -622,8 +627,10 @@ public:
             std::sin(p.pitch),
             std::sin(p.angle) * std::cos(p.pitch)
         };
+        Vec3 rightRoll{-std::sin(p.angle), 0.0f, std::cos(p.angle)};
+        Vec3 upVec = (Vec3{0.0f, 1.0f, 0.0f} * std::cos(p.swimRoll) + rightRoll * std::sin(p.swimRoll)).normalized();
         Mat4 proj = Mat4::perspective(cfg::FOV, aspect, 0.08f, 44.0f);
-        Mat4 view = Mat4::lookAt(camPos, camPos + camDir, {0.0f, 1.0f, 0.0f});
+        Mat4 view = Mat4::lookAt(camPos, camPos + camDir, upVec);
         Mat4 vp   = proj * view;
 
         float flashPower = p.flashlightOn
@@ -781,7 +788,7 @@ private:
     GLsizei caveVertCount_ = 0, waterVertCount_ = 0;
 
     std::array<GLuint, 7> entityGLTex_{};
-    std::array<GLuint, 5> itemGLTex_{};
+    std::array<GLuint, 6> itemGLTex_{};
     GLuint flareGLTex_ = 0;
 
     static GLuint uploadTexture(const Texture& t) {

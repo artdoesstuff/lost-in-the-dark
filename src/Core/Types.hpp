@@ -69,6 +69,7 @@ enum class ItemType : uint8_t {
     Pills,
     Note,
     Fuse,
+    Medkit,
 };
 
 struct WorldItem {
@@ -121,6 +122,7 @@ struct PlayerState {
     float eyeY        = 1.35f;
     float angle       = 0.0f;
     float pitch       = 0.0f;
+    float swimRoll    = 0.0f;
     float bobPhase    = 0.0f;
     float speed       = 0.0f;
 
@@ -148,6 +150,7 @@ struct PlayerState {
     int batteries    = 3;
     int flares       = 4;
     int pills        = 2;
+    int medkits      = 0;
     int chalk        = 12;
     int fuses        = 0;
     int fusesNeeded  = 3;

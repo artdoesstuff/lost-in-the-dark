@@ -63,34 +63,43 @@ public:
         drawText(14, 24, objBuf, 1, glitch ? 225 : 115, glitch ? 95 : 225, glitch ? 95 : 180);
         drawText(14, 35, "[H] GUIDE  [TAB] MAP  [ESC] PAUSE", 1, 145, 150, 165);
 
-        // Bottom-left: Vitals
-        fillRect(8, H - 64, 216, 56, 6, 8, 12, 185);
-        drawText(14, H - 58, "HP", 1, 225, 95, 95);
-        drawBar (64, H - 57, 94, 6, p.hp / 100.0f, 210, 68, 68);
+        // Bottom-left: Vitals (HP, SANITY, TEMP, BATT, STAM)
+        fillRect(8, H - 76, 216, 68, 6, 8, 12, 185);
+        drawText(14, H - 70, "HP", 1, 225, 95, 95);
+        drawBar (64, H - 69, 94, 6, p.hp / 100.0f, 210, 68, 68);
 
-        drawText(14, H - 46, "SANITY", 1, 185, 138, 235);
-        drawBar (64, H - 45, 94, 6, p.sanity / 100.0f, 162, 108, 225);
+        drawText(14, H - 58, "SANITY", 1, 185, 138, 235);
+        drawBar (64, H - 57, 94, 6, p.sanity / 100.0f, 162, 108, 225);
 
         uint8_t tr = 110, tg = 220, tb = 170;
         if (p.bodyTemp < cfg::TEMP_COLD_WARN)     { tr = 100; tg = 195; tb = 255; }
         else if (p.bodyTemp > cfg::TEMP_HOT_WARN) { tr = 250; tg = 120; tb = 55;  }
         char tempStr[32];
         std::snprintf(tempStr, sizeof(tempStr), "%.1fC", p.bodyTemp);
-        drawText(14, H - 34, "TEMP", 1, tr, tg, tb);
+        drawText(14, H - 46, "TEMP", 1, tr, tg, tb);
         float tempNorm = (p.bodyTemp - cfg::TEMP_MIN) / (cfg::TEMP_MAX - cfg::TEMP_MIN);
-        drawBar (64, H - 33, 94, 6, tempNorm, tr, tg, tb);
-        drawText(164, H - 34, tempStr, 1, tr, tg, tb);
+        drawBar (64, H - 45, 94, 6, tempNorm, tr, tg, tb);
+        drawText(164, H - 46, tempStr, 1, tr, tg, tb);
 
-        drawText(14, H - 22, "BATT", 1, 235, 200, 95);
-        drawBar (64, H - 21, 94, 6, p.battery / 100.0f, 225, 190, 75);
+        drawText(14, H - 34, "BATT", 1, 235, 200, 95);
+        drawBar (64, H - 33, 94, 6, p.battery / 100.0f, 225, 190, 75);
+
+        drawText(14, H - 22, "STAM", 1, 115, 215, 235);
+        drawBar (64, H - 21, 94, 6, p.stamina / 100.0f,
+                 p.stamina < 25.0f ? 235 : 95,
+                 p.stamina < 25.0f ? 145 : 205,
+                 p.stamina < 25.0f ? 65  : 230);
+        if (p.inWater) drawText(164, H - 22, "SWIM", 1, 110, 205, 250);
 
         // Bottom-right: Inventory
-        fillRect(W - 196, H - 40, 188, 32, 6, 8, 12, 185);
-        char inv1[64], inv2[64];
+        fillRect(W - 196, H - 52, 188, 44, 6, 8, 12, 185);
+        char inv1[64], inv2[64], inv3[64];
         std::snprintf(inv1, sizeof(inv1), "[R]BATT:%d  [G]FLARE:%d", p.batteries, p.flares);
-        std::snprintf(inv2, sizeof(inv2), "[Q]PILL:%d  [C]CHALK:%d", p.pills, p.chalk);
-        drawText(W - 190, H - 34, inv1, 1, 220, 215, 205);
-        drawText(W - 190, H - 21, inv2, 1, 220, 215, 205);
+        std::snprintf(inv2, sizeof(inv2), "[Q]PILL:%d  [V]MEDKIT:%d", p.pills, p.medkits);
+        std::snprintf(inv3, sizeof(inv3), "[C]CHALK:%d", p.chalk);
+        drawText(W - 190, H - 46, inv1, 1, 220, 215, 205);
+        drawText(W - 190, H - 34, inv2, 1, 220, 215, 205);
+        drawText(W - 190, H - 22, inv3, 1, 220, 215, 205);
 
         // Narrative / feedback banner
         if (msg.timer > 0.0f && !msg.text.empty()) {
@@ -202,7 +211,7 @@ private:
         drawText(92, 140, "LEFT SHIFT         SPRINT", 1, 215, 215, 225);
         drawText(92, 156, "LEFT CTRL / ALT    CROUCH (QUIET)", 1, 215, 215, 225);
         drawText(92, 172, "F / R              TOGGLE FLASHLIGHT / RELOAD BATTERY", 1, 215, 215, 225);
-        drawText(92, 188, "G / Q              DROP FLARE (HEAT+LIGHT) / TAKE PILLS", 1, 215, 215, 225);
+        drawText(92, 188, "G / Q / V          FLARE / PILLS / MEDKIT (+55 HP)", 1, 215, 215, 225);
         drawText(92, 204, "E / C              INTERACT (DOORS, CRACKS, LIFT) / CHALK", 1, 215, 215, 225);
         drawText(92, 220, "SPACE              MANUAL BLINK", 1, 215, 215, 225);
         drawText(92, 236, "TAB / H / ESC      MAP / ENTITY GUIDE / PAUSE", 1, 215, 215, 225);

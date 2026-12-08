@@ -12,7 +12,7 @@ namespace litd {
 struct WorldMap {
     static constexpr int W = cfg::MAP_W;
     static constexpr int H = cfg::MAP_H;
-    static constexpr float WATER_LEVEL = -0.65f; // Flooded & Abyssal basins dip below water or deep below
+    static constexpr float WATER_LEVEL = -1.35f; // Water fills any basin below -1.35m naturally
 
     std::array<TileType,     W * H> tiles{};
     std::array<Biome,        W * H> biomes{};
@@ -116,6 +116,10 @@ struct WorldMap {
         float d = ceilY[z1 * W + x1];
         return (a * (1.0f - tx) + b * tx) * (1.0f - tz)
              + (c * (1.0f - tx) + d * tx) * tz;
+    }
+
+    bool isWaterAt(float wx, float wz) const {
+        return sampleFloorY(wx, wz) < WATER_LEVEL - 0.05f;
     }
 
     bool isWalkable(float wx, float wy, float radius = cfg::PLAYER_RADIUS) const {
@@ -238,10 +242,10 @@ public:
                 map.smoothBiomes[y * WorldMap::W + x] = bw;
 
                 static constexpr float baseFloor[BIOME_COUNT] = {
-                     0.20f,  0.45f, -0.20f, -1.65f, -0.75f, -0.45f,  1.65f, -2.40f
+                     0.20f,  0.45f, -0.20f, -2.15f, -0.75f, -0.45f,  1.65f, -1.10f
                 };
                 static constexpr float baseCeil[BIOME_COUNT] = {
-                     3.00f,  2.85f,  3.70f,  1.65f,  2.75f,  2.85f,  4.45f,  2.20f
+                     3.00f,  2.85f,  3.70f,  0.65f,  2.75f,  2.85f,  4.45f,  3.10f
                 };
                 float fy = 0.0f, cy = 0.0f;
                 for (int i = 0; i < BIOME_COUNT; ++i) {
@@ -379,8 +383,8 @@ public:
                 isSolidTile(map.tileAt(wx + 1, wy + 2))) {
                 carveRect(wx - 1, wy + 1, wx + 1, wy + 3);
                 map.setTile(wx, wy, TileType::CrackedWall);
-                ItemType rew = (secretsPlaced % 3 == 0) ? ItemType::Pills
-                             : ((secretsPlaced % 3 == 1) ? ItemType::Battery : ItemType::Flare);
+                ItemType rew = (secretsPlaced == 0) ? ItemType::Medkit : ((secretsPlaced % 3 == 0) ? ItemType::Pills
+                             : ((secretsPlaced % 3 == 1) ? ItemType::Battery : ItemType::Flare));
                 map.items.push_back({{wx + 0.5f, wy + 2.5f}, rew, false, -1});
                 map.items.push_back({{wx + 0.2f, wy + 2.2f}, ItemType::Note, false, (secretsPlaced + 3) % 8});
                 secretsPlaced++;
@@ -450,6 +454,9 @@ public:
         }
         for (int i = 0; i < 6; ++i)
             map.items.push_back({pickFloorInBiome(static_cast<Biome>((i + 1) % BIOME_COUNT), 12.0f), ItemType::Pills, false, -1});
+        // Scarce Medkits (only 2 placed in dangerous sectors)
+        map.items.push_back({pickFloorInBiome(Biome::AbyssalChasm, 20.0f), ItemType::Medkit, false, -1});
+        map.items.push_back({pickFloorInBiome(Biome::MineShaft, 18.0f),    ItemType::Medkit, false, -1});
         for (int n = 1; n < 8; ++n)
             map.items.push_back({pickFloorInBiome(static_cast<Biome>(n % BIOME_COUNT), 10.0f), ItemType::Note, false, n});
 
