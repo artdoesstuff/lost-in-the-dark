@@ -65,10 +65,12 @@ public:
         if (p.inWater) baseSpd *= (1.0f - (1.0f - cfg::WATER_MULT) * p.waterDepth);
         if (p.bodyTemp < cfg::TEMP_COLD_DANG) baseSpd *= 0.74f;
 
+        Vec2 prevPos = p.pos;
         Vec2 delta = moveDir * (baseSpd * dt);
         if (map.isWalkable(p.pos.x + delta.x, p.pos.y)) p.pos.x += delta.x;
         if (map.isWalkable(p.pos.x, p.pos.y + delta.y)) p.pos.y += delta.y;
 
+        p.vel   = (p.pos - prevPos) * (1.0f / std::max(0.001f, dt));
         p.speed = moving ? baseSpd : 0.0f;
 
         // Smooth 3D eye height & swimming breaststroke / walking bob
@@ -303,6 +305,8 @@ public:
                              ? (WorldMap::WATER_LEVEL - 0.04f)
                              : map.sampleFloorY(drop.x, drop.y);
                     map.flares.push_back({drop, fy, 30.0f, 30.0f});
+                    p.noisePos    = drop;
+                    p.noiseRadius = std::max(p.noiseRadius, 14.0f);
                     audio.playOneShot(SfxId::FlareIgnite, 0.85f);
                     pushMsg("Flare lit. Warmth & light radiate outward.", 2.5f);
                 } else {
@@ -386,6 +390,8 @@ private:
             TileType t = map.tileAt(tx, ty);
             if (t == TileType::MineDoor) {
                 map.setTile(tx, ty, TileType::Floor);
+                p.noisePos    = {wx, wy};
+                p.noiseRadius = std::max(p.noiseRadius, 22.0f);
                 audio.playOneShot(SfxId::DoorCreak, 0.85f);
                 pushMsg("Pried open the rusted mine door.", 2.5f);
                 return;
@@ -393,6 +399,8 @@ private:
             if (t == TileType::CrackedWall) {
                 map.setTile(tx, ty, TileType::Floor);
                 p.secretsFound++;
+                p.noisePos    = {wx, wy};
+                p.noiseRadius = std::max(p.noiseRadius, 24.0f);
                 audio.playOneShot(SfxId::SecretCrack, 0.9f);
                 audio.playOneShot(SfxId::SanityMusicBox, 0.45f);
                 pushMsg("SECRET AREA DISCOVERED! Loose rock gives way...", 3.5f);

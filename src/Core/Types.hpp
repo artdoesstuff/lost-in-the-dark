@@ -115,16 +115,22 @@ struct Entity {
     float      visibility    = 1.0f;
     bool       active        = true;
     bool       seenThisFrame = false;
+    uint32_t   aiId          = 0;
 };
 
 struct PlayerState {
     Vec2  pos{12.5f, 12.5f};
+    Vec2  vel{0.0f, 0.0f};
     float eyeY        = 1.35f;
     float angle       = 0.0f;
     float pitch       = 0.0f;
     float swimRoll    = 0.0f;
     float bobPhase    = 0.0f;
     float speed       = 0.0f;
+
+    // One-shot world noise pulse (doors, cracked walls, flare ignite) for Prowl AI
+    Vec2  noisePos{0.0f, 0.0f};
+    float noiseRadius = 0.0f;
 
     // Survival vitals
     float hp          = 100.0f;

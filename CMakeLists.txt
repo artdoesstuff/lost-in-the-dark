@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(LostInTheDark VERSION 0.1.0 LANGUAGES CXX)
+project(LostInTheDark VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -50,6 +50,16 @@ if(NOT WAUVIO_DIR)
     set(WAUVIO_DIR "${wauvio_cpp_SOURCE_DIR}")
 endif()
 
+# --- Prowl-CPP (header-only game AI library; prefer vendored or sibling checkout) ---
+set(PROWL_INCLUDE_DIR "" CACHE PATH "Path to Prowl-CPP include directory (containing prowl/prowl.hpp)")
+if(NOT PROWL_INCLUDE_DIR)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/prowl/prowl.hpp")
+        set(PROWL_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Prowl-CPP/include/prowl/prowl.hpp")
+        set(PROWL_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Prowl-CPP/include")
+    endif()
+endif()
+
 add_executable(LostInTheDark
     src/main.cpp
 )
@@ -57,6 +67,7 @@ add_executable(LostInTheDark
 target_include_directories(LostInTheDark PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${WAUVIO_DIR}"
+    "${PROWL_INCLUDE_DIR}"
 )
 
 target_link_libraries(LostInTheDark PRIVATE

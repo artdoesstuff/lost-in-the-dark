@@ -100,6 +100,7 @@ int main(int /*argc*/, char** /*argv*/) {
 
     auto startNewRun = [&]() {
         CaveGenerator::generate(map, entities, 0);
+        entitySys.reset();
         player = PlayerState{};
         player.pos        = map.spawnPos;
         player.eyeY       = map.sampleFloorY(player.pos.x, player.pos.y) + 1.18f;
